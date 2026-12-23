@@ -1,10 +1,12 @@
 extends Node
 ## BetterAnalysis — 比赛解说与赛后分析（实时纯模板字幕，本地离线，无需 API key）
-## v0.1.0 P0：实时局面解说字幕 HUD + 设置。P1 回放/赛后复用同一事件引擎；P2 BYOK/TTS 仅预留、默认关闭。
+## v0.2.0 P1：回放自动解说（读 .bin，与 ReplayPlayer 播放/暂停/seek/倍速同步，复用事件引擎/模板）+ 赛后报告。
+## v0.1.0 P0：实时局面解说字幕 HUD + 设置保持。P2 BYOK/TTS 仅预留、默认关闭。
 
 const TAG := "[BetterAnalysis]"
-const VERSION := "0.1.0"
+const VERSION := "0.2.0"
 const CONFIG_PATH := "user://BetterAnalysis.json"
+const REPORT_DIR := "user://BetterAnalysis/reports"
 const SETTINGS_PAGE := "显示"
 const HUD_LAYER := 116
 const TTS_PLACEHOLDER := true
@@ -25,6 +27,8 @@ const DEFAULT_CONFIG := {
 	"duration_scale": 1.0,
 	"tts_enabled": false,
 	"long_rally_touches": 8,
+	"replay_commentary_enabled": true,
+	"replay_rhythm": "ball",
 }
 
 const TONE_IDS := ["mixed", "pro", "hype", "data", "light"]
@@ -33,6 +37,9 @@ const FREQ_IDS := ["low", "standard", "many"]
 const FREQ_LABELS := ["少（只关键分/局末）", "标准（每分一句+少量球中插播）", "多（默认）"]
 const DUR_IDS := [0.8, 1.0, 1.15]
 const DUR_LABELS := ["短（×0.8）", "标准（×1.0，默认）", "长（×1.15）"]
+const REPLAY_RHYTHM_IDS := ["ball", "key"]
+const REPLAY_RHYTHM_LABELS := ["逐球（每回合主句 + 长回合/完美拦网插播；≥3×只保留关键句）", "关键时刻（仅 P0/P1、长回合与完美拦网）"]
+const REPORT_PANEL_LAYER := 118
 
 var _booted := false
 var _root := ""
@@ -70,24 +77,87 @@ var _test_force_visible := true
 var _test_now_ms := 0
 var _safe_override: Dictionary = {}
 
+# ---- v0.2.0 replay/report state ----
+var _engine_script: GDScript = null
+var _replay_script: GDScript = null
+var _report_script: GDScript = null
+var _tpl_data: Dictionary = {}
+var _style_snapshot: Dictionary = {}
+var _replay_hook_connected := false
+
+# Background analysis (pure GDScript thread; never touches Game/scene nodes in worker).
+var _bg_thread: Thread = null
+var _bg_task: Dictionary = {}
+var _bg_pending: Array = []
+var _bg_generation := 0
+
+# Live replay commentary
+var _replay_active_path := ""
+var _replay_analysis: Dictionary = {}
+var _replay_analysis_path := ""
+var _replay_cues: Array = []
+var _replay_cues_dirty := true
+var _replay_hud_was_active := false
+var _replay_hud_mode := false
+var _replay_last_caption_key := ""
+var _replay_live_report: Dictionary = {}
+var _replay_report_saved := false
+var _replay_ended_seen_path := ""
+var _replay_speed_current := 1.0
+var _replay_active_cue_debug: Dictionary = {}
+
+# Report panel + files
+var _panel_open := false
+var _panel_layer: CanvasLayer = null
+var _panel_root: Control = null
+var _panel_dim: ColorRect = null
+var _panel_panel: PanelContainer = null
+var _panel_body: RichTextLabel = null
+var _panel_title: Label = null
+var _panel_status: Label = null
+var _panel_actions: HFlowContainer = null
+var _panel_source: HFlowContainer = null
+var _panel_replay_opt: OptionButton = null
+var _panel_history_opt: OptionButton = null
+var _panel_replay_paths: Array = []
+var _panel_history_paths: Array = []
+var _panel_selected_path := ""
+var _panel_buttons: Dictionary = {}
+var _report_current: Dictionary = {}
+var _report_current_analysis: Dictionary = {}
+var _report_current_paths: Dictionary = {}
+var _panel_history_text := ""
+var _panel_mode := "report"  # report / history / hint
+var _panel_message := ""
+var _panel_file_dialog: FileDialog = null
+var _panel_file_dialog_cb: Callable
+var _panel_last_vp := Vector2.ZERO
+var _panel_awaiting_live := false
+
 # ============================ Lifecycle ============================
 func apply(mod_root: String) -> void:
 	_booted = true
 	_root = mod_root
+	# Run late in the frame so captions follow ReplayPlayer/BetterReplay's manual stepping on the same frame.
+	process_priority = 100
 	_load_config()
 	_load_engine()
 	_bind_player_signals()
+	_connect_replay_hook()
 	set_process(true)
 	set_physics_process(true)
-	print(TAG, " loaded version=", VERSION, " game=", Game.version, " config=", CONFIG_PATH, " templates=", _templates_ok)
+	print(TAG, " loaded version=", VERSION, " game=", Game.version, " config=", CONFIG_PATH, " templates=", _templates_ok, " replay_assets=", (_replay_script != null and _report_script != null), " style_players=", _style_snapshot.get("players", {}).size())
 
 func reset() -> void:
+	_shutdown_replay_worker()
 	_booted = false
 	set_process(false)
 	set_physics_process(false)
 	_unbind_player_signals()
+	_disconnect_replay_hook()
 	_free_hud()
 	_free_settings_ui()
+	_free_report_panel()
 	_was_active = false
 	_last_seq = -1
 	_last_layout_key = ""
@@ -95,10 +165,37 @@ func reset() -> void:
 	_test_mode = false
 	if _engine != null:
 		_engine.reset()
+	_replay_active_path = ""
+	_replay_analysis = {}
+	_replay_analysis_path = ""
+	_replay_cues = []
+	_replay_cues_dirty = true
+	_replay_hud_was_active = false
+	_replay_hud_mode = false
+	_replay_last_caption_key = ""
+	_replay_live_report = {}
+	_replay_report_saved = false
+	_replay_ended_seen_path = ""
+	_replay_active_cue_debug = {}
+	_report_current = {}
+	_report_current_analysis = {}
+	_report_current_paths = {}
+	_panel_open = false
+	_panel_mode = "report"
+	_panel_message = ""
+	_panel_history_text = ""
 
 func uninstall(_mod_root: String) -> void:
 	if FileAccess.file_exists(CONFIG_PATH):
 		DirAccess.remove_absolute(CONFIG_PATH)
+	# Remove only our own generated reports directory.
+	var d := DirAccess.open(REPORT_DIR)
+	if d != null:
+		for fn in d.get_files():
+			if fn.ends_with(".md") or fn.ends_with(".html"):
+				d.remove(fn)
+	DirAccess.remove_absolute(REPORT_DIR)
+	DirAccess.remove_absolute("user://BetterAnalysis")
 
 # ============================ Config ============================
 func _load_engine() -> void:
@@ -121,6 +218,24 @@ func _load_engine() -> void:
 	_engine = eng_script.new(t, s, g)
 	_engine.set_config(_engine_cfg())
 	_templates_ok = true
+	_engine_script = eng_script
+	_tpl_data = {"T": t, "SAFE": s, "GENERIC": g}
+	_load_replay_assets()
+
+func _load_replay_assets() -> void:
+	_replay_script = load(_root.path_join("ba_replay.gd"))
+	_report_script = load(_root.path_join("ba_report.gd"))
+	if _replay_script == null or _report_script == null:
+		push_warning(TAG + " 回放/报告脚本加载失败")
+	_style_snapshot = {}
+	var snap_path := _root.path_join("style_snapshot.json")
+	if FileAccess.file_exists(snap_path):
+		var f := FileAccess.open(snap_path, FileAccess.READ)
+		if f != null:
+			var data = JSON.parse_string(f.get_as_text())
+			f.close()
+			if data is Dictionary:
+				_style_snapshot = data
 
 func _engine_cfg() -> Dictionary:
 	return {
@@ -132,6 +247,7 @@ func _engine_cfg() -> Dictionary:
 		"show_reception_process": bool(_cfg.get("show_reception_process", false)),
 		"show_set_process": bool(_cfg.get("show_set_process", false)),
 		"duration_scale": float(_cfg.get("duration_scale", 1.0)),
+		"replay_rhythm": str(_cfg.get("replay_rhythm", "ball")),
 	}
 
 func _apply_cfg_to_engine() -> void:
@@ -181,6 +297,9 @@ func _sanitize_config() -> void:
 	_cfg["show_roster_change"] = bool(_cfg.get("show_roster_change", false))
 	_cfg["show_reception_process"] = bool(_cfg.get("show_reception_process", false))
 	_cfg["show_set_process"] = bool(_cfg.get("show_set_process", false))
+	_cfg["replay_commentary_enabled"] = bool(_cfg.get("replay_commentary_enabled", true))
+	if not (str(_cfg.get("replay_rhythm", "ball")) in REPLAY_RHYTHM_IDS):
+		_cfg["replay_rhythm"] = "ball"
 
 func _save_config() -> void:
 	var f := FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
@@ -193,10 +312,13 @@ func _set_cfg_value(key: String, value: Variant) -> void:
 	_cfg[key] = value
 	_sanitize_config()
 	_apply_cfg_to_engine()
+	_replay_cues_dirty = true
 	_save_config()
 	_refresh_touch_toggle_text()
 	if not bool(_cfg.get("enabled", true)):
 		_apply_caption({})
+	if _panel_open and _report_current.is_empty() == false:
+		_refresh_panel_report_text()
 	_last_layout_key = ""
 
 # ============================ Live tap ============================
@@ -350,17 +472,27 @@ func _physics_process(_delta: float) -> void:
 func _process(_delta: float) -> void:
 	if not _booted:
 		return
+	_connect_replay_hook()
+	_poll_bg_worker()
 	var now := Time.get_ticks_msec()
 	if now >= _next_settings_poll_ms:
 		_next_settings_poll_ms = now + 400
 		_ensure_settings_ui()
+		if not _ui.is_empty():
+			_update_settings_labels()
 	_ensure_hud()
 	_bind_player_signals()
+	if _panel_open:
+		_layout_report_panel()
 	if _test_mode:
 		_update_touch_toggle()
 		return
 	if _engine == null:
 		return
+	if _update_replay_mode():
+		_update_touch_toggle()
+		return
+	_replay_hud_mode = false
 	var allow := bool(_cfg.get("enabled", true)) and _can_show_hud_context()
 	var cap: Dictionary = _engine.tick(Time.get_ticks_msec(), allow)
 	_apply_caption(cap)
@@ -370,9 +502,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _booted or not (event is InputEventKey):
 		return
 	var ke := event as InputEventKey
-	if not ke.pressed or ke.echo or ke.physical_keycode != KEY_F8:
+	if not ke.pressed or ke.echo:
 		return
 	if Game.is_typing():
+		return
+	if ke.physical_keycode == KEY_ESCAPE and _panel_open:
+		_close_report_panel()
+		get_viewport().set_input_as_handled()
+		return
+	if ke.physical_keycode == KEY_F10:
+		if _panel_open:
+			_close_report_panel()
+		else:
+			_open_report_panel()
+		get_viewport().set_input_as_handled()
+		return
+	if ke.physical_keycode != KEY_F8:
 		return
 	var st = GameCanvs.get("setting")
 	if st != null and is_instance_valid(st) and bool(st.get("visible")):
@@ -387,6 +532,531 @@ func _toggle_enabled() -> void:
 	if not new_val:
 		_apply_caption({})
 	print(TAG, " enabled=", new_val, " (F8)")
+
+# ============================ Replay hook / offline worker (v0.2.0) ============================
+func _connect_replay_hook() -> void:
+	if _replay_hook_connected:
+		return
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	if rp == null:
+		return
+	if rp.has_signal("replay_started") and not rp.is_connected("replay_started", _on_replay_started):
+		rp.connect("replay_started", _on_replay_started)
+	if rp.has_signal("replay_finished") and not rp.is_connected("replay_finished", _on_replay_finished):
+		rp.connect("replay_finished", _on_replay_finished)
+	_replay_hook_connected = true
+
+func _disconnect_replay_hook() -> void:
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	if rp != null:
+		if rp.has_signal("replay_started") and rp.is_connected("replay_started", _on_replay_started):
+			rp.disconnect("replay_started", _on_replay_started)
+		if rp.has_signal("replay_finished") and rp.is_connected("replay_finished", _on_replay_finished):
+			rp.disconnect("replay_finished", _on_replay_finished)
+	_replay_hook_connected = false
+
+func _on_replay_started(path: String) -> void:
+	if not _booted or _test_mode:
+		return
+	_start_live_replay_analysis(path)
+
+func _on_replay_finished(_path: String) -> void:
+	# Actual HUD clearing and auto-save happen in _process polling, which also covers native/BR paths.
+	pass
+
+func _is_live_task_pending(path: String) -> bool:
+	if not _bg_task.is_empty() and str(_bg_task.get("kind", "")) == "live" and str(_bg_task.get("path", "")) == path:
+		return true
+	for t in _bg_pending:
+		if str(t.get("kind", "")) == "live" and str(t.get("path", "")) == path:
+			return true
+	return false
+
+func _start_live_replay_analysis(path: String) -> void:
+	if path == "":
+		return
+	if path == _replay_active_path and (not _replay_analysis.is_empty() or _is_live_task_pending(path)):
+		return
+	if _replay_active_path != "" and _replay_active_path != path and not _replay_report_saved and not _replay_analysis.is_empty():
+		# A previous replay was left before its report was saved: save it before switching.
+		_maybe_autosave_report()
+	_replay_active_path = path
+	_replay_analysis = {}
+	_replay_analysis_path = ""
+	_replay_cues = []
+	_replay_cues_dirty = true
+	_replay_live_report = {}
+	_replay_report_saved = false
+	_replay_last_caption_key = ""
+	_replay_active_cue_debug = {}
+	_queue_bg_task({"kind": "live", "path": path, "opts": {}})
+
+func _queue_bg_task(task: Dictionary) -> void:
+	if _replay_script == null or _engine_script == null:
+		_on_bg_done(task, {"ok": false, "code": "assets_missing", "message": "回放分析组件未加载（ba_replay.gd/ba_engine.gd 缺失）"})
+		return
+	if _bg_thread != null:
+		# Keep at most one queued file-report request plus a live request.
+		if str(task.get("kind", "")) == "report":
+			for i in range(_bg_pending.size() - 1, -1, -1):
+				if str(_bg_pending[i].get("kind", "")) == "report":
+					_bg_pending.remove_at(i)
+		_bg_pending.append(task)
+		return
+	_start_bg_task(task)
+
+func _start_bg_task(task: Dictionary) -> void:
+	_bg_generation += 1
+	task["gen"] = _bg_generation
+	task["started_ms"] = Time.get_ticks_msec()
+	_bg_task = task
+	var cfg := _engine_cfg()
+	var th := Thread.new()
+	var err := th.start(Callable(self, "_bg_analyze_entry").bind(_replay_script, _engine_script, _tpl_data.get("T", {}), _tpl_data.get("SAFE", {}), _tpl_data.get("GENERIC", {}), str(task.get("path", "")), cfg))
+	if err != OK:
+		_bg_task = {}
+		_on_bg_done(task, {"ok": false, "code": "thread_start_failed", "message": "后台分析线程启动失败（错误码 %d）" % err})
+		return
+	_bg_thread = th
+	print(TAG, " bg analyze start kind=", str(task.get("kind", "")), " file=", str(task.get("path", "")).get_file(), " gen=", _bg_generation)
+
+func _bg_analyze_entry(rep_script: GDScript, eng_script: GDScript, t: Dictionary, s: Dictionary, g: Dictionary, path: String, cfg: Dictionary) -> Dictionary:
+	# Runs in worker thread: pure analysis only; must not access Game/GameCanvs/HUD/settings or autoloads.
+	var analyzer = rep_script.new(eng_script, t, s, g)
+	var res = analyzer.analyze_file(path, cfg, {})
+	if res is Dictionary:
+		return res
+	return {"ok": false, "code": "bad_result", "message": "后台分析未返回有效结果"}
+
+func _poll_bg_worker() -> void:
+	if _bg_thread == null:
+		return
+	if _bg_thread.is_alive():
+		return
+	var res = _bg_thread.wait_to_finish()
+	_bg_thread = null
+	var task := _bg_task
+	_bg_task = {}
+	_on_bg_done(task, res)
+	if not _bg_pending.is_empty():
+		var nxt: Dictionary = _bg_pending.pop_front()
+		_start_bg_task(nxt)
+
+func _shutdown_replay_worker() -> void:
+	if _bg_thread != null:
+		if _bg_thread.is_alive():
+			_bg_thread.wait_to_finish()
+		else:
+			_bg_thread.wait_to_finish()
+		_bg_thread = null
+	_bg_task = {}
+	_bg_pending.clear()
+	_bg_generation += 1
+
+func _on_bg_done(task: Dictionary, res) -> void:
+	if not (res is Dictionary):
+		res = {"ok": false, "code": "bad_result", "message": "后台分析未返回有效结果"}
+	var kind := str(task.get("kind", ""))
+	var path := str(task.get("path", ""))
+	if kind == "live":
+		if path != _replay_active_path:
+			return
+		_replay_analysis = res
+		_replay_analysis_path = path
+		_replay_cues_dirty = true
+		_replay_live_report = {}
+		_replay_report_saved = false
+		_replay_ended_seen_path = ""
+		if bool(res.get("ok", false)):
+			print(TAG, " replay analysis ok v=", str(res.get("summary", {}).get("version", "?")), " points=", int(res.get("summary", {}).get("points_total", 0)), " touches=", int(res.get("summary", {}).get("touches_total", 0)), " ms=", int(res.get("timing", {}).get("total_ms", 0)), " thread_ms=", Time.get_ticks_msec() - int(task.get("started_ms", Time.get_ticks_msec())))
+			_ensure_live_cues()
+			_ensure_live_report()
+		else:
+			print(TAG, " replay analysis failed code=", str(res.get("code", "")), " msg=", str(res.get("message", "")))
+			_replay_report_saved = true
+		if _panel_open:
+			_panel_on_live_ready()
+		_maybe_autosave_report()
+	elif kind == "report":
+		_on_report_analysis_done(task, res)
+
+func _ensure_live_cues() -> void:
+	if _engine == null or _replay_analysis.is_empty() or not bool(_replay_analysis.get("ok", false)):
+		return
+	if not _replay_cues_dirty and not _replay_cues.is_empty():
+		return
+	_replay_cues = _build_replay_cues(_replay_analysis)
+	_replay_cues_dirty = false
+	print(TAG, " replay cues built rhythm=", str(_cfg.get("replay_rhythm", "ball")), " count=", _replay_cues.size(), " analysis=", _replay_analysis_path.get_file())
+
+func _build_replay_cues(analysis: Dictionary) -> Array:
+	var cues: Array = []
+	if _engine == null:
+		return cues
+	var cfg := _engine_cfg()
+	var tone_mode := str(cfg.get("tone_mode", "mixed"))
+	var rhythm := str(cfg.get("replay_rhythm", "ball"))
+	var ratio := clampf(float(cfg.get("mix_light_ratio", 0.25)), 0.0, 0.5)
+	var key_events := {"E02": true, "E11": true, "E15": true, "E16": true, "E17": true, "E18": true}
+	var light_acc := 0.0
+	var order := 0
+	for rec in analysis.get("records", []):
+		if not (rec is Dictionary):
+			continue
+		var ev := str(rec.get("event_id", ""))
+		var kind := str(rec.get("kind", ""))
+		var prio := int(rec.get("priority", 3))
+		var include := false
+		if kind == "main":
+			include = (prio <= 1) if rhythm == "key" else true
+		elif ev == "E19" or ev == "E11":
+			include = true
+		elif rhythm == "ball" and (ev == "E01" or ev == "E04" or ev == "E06" or ev == "E12" or ev == "E20"):
+			include = true
+		if not include:
+			continue
+		var tone := "pro"
+		if tone_mode in ["pro", "hype", "data", "light"]:
+			tone = tone_mode
+		else:
+			if key_events.has(ev):
+				tone = "hype"
+			elif ratio <= 0.0001:
+				tone = "pro"
+			else:
+				light_acc += ratio
+				if light_acc >= 1.0 - 0.000001:
+					light_acc -= 1.0
+					tone = "light"
+				else:
+					tone = "pro"
+		var ctx = rec.get("ctx", {})
+		if not (ctx is Dictionary):
+			ctx = {}
+		var text := str(_engine.call("render_event_offline", ev, ctx, tone, int(rec.get("seq", 0))))
+		if text == "":
+			text = str(rec.get("text", ""))
+		if text == "":
+			continue
+		var dur := int(_engine.call("duration_ms_for", ev))
+		if dur <= 0:
+			dur = int(rec.get("duration_ms", 3000))
+		cues.append({
+			"start_idx": int(rec.get("pkt_idx", 1)), "frame": int(rec.get("frame", 0)),
+			"event_id": ev, "priority": prio, "duration_ms": dur, "role": kind,
+			"rally_id": int(rec.get("rally_id", 0)), "team": int(rec.get("team", 0)),
+			"tone": tone, "text": text, "seq": int(rec.get("seq", 0)), "order": order,
+			"is_key": prio <= 1, "score": str(rec.get("score", "")), "sets": str(rec.get("sets", "")),
+		})
+		order += 1
+	cues.sort_custom(func(a, b): return int(a["start_idx"]) < int(b["start_idx"]) if int(a["start_idx"]) != int(b["start_idx"]) else int(a["order"]) < int(b["order"]))
+	return cues
+
+func _find_br_node() -> Node:
+	if not is_instance_valid(GameCanvs):
+		return null
+	for c in GameCanvs.get_children():
+		if c == null or not is_instance_valid(c):
+			continue
+		var scr = c.get_script()
+		if scr != null and str(scr.resource_path).ends_with("BetterReplay.gd"):
+			return c
+	return null
+
+func _current_br_speed() -> float:
+	var br := _find_br_node()
+	if br != null:
+		var v = br.get("_speed")
+		if v != null:
+			return clampf(float(v), 0.1, 5.0)
+	return 1.0
+
+func _replay_ui_blocked() -> bool:
+	if not is_instance_valid(Game) or not is_instance_valid(GameCanvs):
+		return true
+	if Game.is_typing() or bool(Game.get("is_in_setting")):
+		return true
+	var st = GameCanvs.get("setting")
+	if st != null and is_instance_valid(st) and bool(st.get("visible")):
+		return true
+	var menu = GameCanvs.get("menu")
+	if menu != null and is_instance_valid(menu) and bool(menu.get("visible")):
+		return true
+	var pm = GameCanvs.get("player_message")
+	if pm != null and is_instance_valid(pm) and bool(pm.get("visible")):
+		return true
+	var msgs = Game.get("messages")
+	if msgs is Array and (msgs as Array).size() > 0:
+		return true
+	var mc = GameCanvs.get("message_control")
+	if mc != null and is_instance_valid(mc) and mc is Control and (mc as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+		return true
+	var native_msg = GameCanvs.get("message")
+	if native_msg is RichTextLabel and (native_msg as RichTextLabel).visible and (native_msg as RichTextLabel).text.strip_edges() != "":
+		return true
+	if Game.has_method("message_typing_left") and float(Game.call("message_typing_left")) > 0.0:
+		return true
+	var cc = GameCanvs.get("card_control")
+	if cc != null and is_instance_valid(cc):
+		if bool(cc.get("vis")):
+			return true
+		var cmain = cc.get("main_control")
+		if cmain is CanvasItem and (cmain as CanvasItem).is_visible_in_tree():
+			return true
+		var cinfo = cc.get("info_panel")
+		if cinfo is CanvasItem and (cinfo as CanvasItem).is_visible_in_tree():
+			return true
+	for ch in GameCanvs.get_children():
+		if ch is CanvasItem and (ch as CanvasItem).is_visible_in_tree():
+			var cn := str(ch.name)
+			if cn == "TutorialKeyPanel":
+				return true
+			if cn == "TutorialOverlay":
+				var spot = ch.get_node_or_null("Spot")
+				if spot is CanvasItem and (spot as CanvasItem).is_visible_in_tree():
+					return true
+	return false
+
+func _can_show_replay_hud_context() -> bool:
+	if _panel_open:
+		return false
+	if not is_instance_valid(Game) or not is_instance_valid(GameCanvs):
+		return false
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	if rp == null or not bool(rp.get("is_playing")):
+		return false
+	if _replay_ui_blocked():
+		return false
+	return true
+
+func _clear_replay_hud() -> void:
+	if _replay_last_caption_key != "" or _hud_panel != null and is_instance_valid(_hud_panel) and _hud_panel.visible:
+		_apply_caption({})
+	_replay_last_caption_key = ""
+	_replay_hud_mode = false
+
+func _apply_replay_cue(cue: Dictionary) -> void:
+	if cue.is_empty():
+		_clear_replay_hud()
+		return
+	var key := "%d|%s|%s|%s" % [int(cue.get("start_idx", 0)), str(cue.get("event_id", "")), str(cue.get("tone", "")), str(cue.get("text", ""))]
+	if key == _replay_last_caption_key and _hud_panel != null and is_instance_valid(_hud_panel) and _hud_panel.visible:
+		return
+	_replay_last_caption_key = key
+	_replay_hud_mode = true
+	_apply_caption({"text": str(cue.get("text", "")), "seq": 1000000 + int(cue.get("order", 0)), "tone": str(cue.get("tone", "")), "event_id": str(cue.get("event_id", ""))})
+
+func _pick_active_replay_cue(rp: Node) -> Dictionary:
+	var pkts = rp.get("_packets")
+	if not (pkts is Array) or (pkts as Array).is_empty() or _replay_cues.is_empty():
+		return {}
+	var arr: Array = pkts
+	var n := arr.size()
+	var played := int(rp.get("played_count"))
+	if played <= 0:
+		return {}
+	var p0 = arr[0]
+	if not (p0 is Dictionary):
+		return {}
+	var first_f := int(p0.get("f", 0))
+	var pcur = arr[clampi(played - 1, 0, n - 1)]
+	var cur_f := int(pcur.get("f", first_f)) if pcur is Dictionary else first_f
+	var cur_sec := float(cur_f - first_f) / 60.0
+	var key_only := _replay_speed_current >= 2.99
+	var best: Dictionary = {}
+	var best_start := -1
+	var best_prio := 999
+	var best_order := -1
+	for c in _replay_cues:
+		var si := int(c.get("start_idx", 0))
+		if si > played:
+			break
+		if key_only and not bool(c.get("is_key", false)):
+			continue
+		var p = arr[clampi(si - 1, 0, n - 1)]
+		if not (p is Dictionary):
+			continue
+		var st := float(int(p.get("f", first_f)) - first_f) / 60.0
+		var dur := float(int(c.get("duration_ms", 3000))) / 1000.0
+		if cur_sec + 0.00001 < st:
+			continue
+		if cur_sec >= st + dur:
+			continue
+		var prio := int(c.get("priority", 3))
+		var ord := int(c.get("order", 0))
+		if si > best_start or (si == best_start and (prio < best_prio or (prio == best_prio and ord > best_order))):
+			best = c
+			best_start = si
+			best_prio = prio
+			best_order = ord
+	return best
+
+func _update_replay_mode() -> bool:
+	# Returns true while the replay pipeline owns the HUD / tick for this frame.
+	if _test_mode:
+		return false
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	if rp == null:
+		return false
+	var playing := bool(rp.get("is_playing"))
+	var rpath := str(rp.get("path"))
+	if playing and rpath != "":
+		if rpath != _replay_active_path or (_replay_analysis.is_empty() and not _is_live_task_pending(rpath)):
+			_start_live_replay_analysis(rpath)
+		if _replay_analysis.is_empty() or _replay_analysis_path != rpath:
+			var allow_hint := bool(_cfg.get("enabled", true)) and bool(_cfg.get("replay_commentary_enabled", true)) and _can_show_replay_hud_context()
+			if allow_hint:
+				# Subtle local status while the background analyzer rebuilds a large replay; never blocks playback.
+				if _replay_last_caption_key != "__loading__":
+					_replay_hud_was_active = true
+					_replay_last_caption_key = "__loading__"
+					_replay_hud_mode = true
+					_apply_caption({"text": "回放解说分析中…（后台读取回放，不阻塞播放）", "seq": 999990, "tone": "", "event_id": "LOADING"})
+			else:
+				_clear_replay_hud()
+				_replay_hud_was_active = false
+			return true
+		if not bool(_replay_analysis.get("ok", false)):
+			_clear_replay_hud()
+			_replay_hud_was_active = false
+			return true
+		_replay_hud_was_active = true
+		_ensure_live_cues()
+		_replay_speed_current = _current_br_speed()
+		var allow := bool(_cfg.get("enabled", true)) and bool(_cfg.get("replay_commentary_enabled", true)) and _can_show_replay_hud_context()
+		if not allow:
+			_clear_replay_hud()
+			_replay_active_cue_debug = {}
+			return true
+		var cue := _pick_active_replay_cue(rp)
+		_replay_active_cue_debug = cue
+		_apply_replay_cue(cue)
+		return true
+	# Not playing: clear any replay caption and auto-save the report once when analysis is ready.
+	var need_save := _replay_active_path != "" and not _replay_analysis.is_empty() and not _replay_report_saved
+	if _replay_hud_was_active or need_save:
+		if _replay_hud_was_active:
+			_clear_replay_hud()
+			_replay_hud_was_active = false
+		if need_save:
+			_maybe_autosave_report()
+		if _replay_hud_was_active or (_replay_active_path != "" and not _replay_analysis.is_empty() and not _replay_report_saved):
+			return true
+	return false
+
+func _now_stamp() -> String:
+	var d := Time.get_datetime_dict_from_system()
+	return "%04d-%02d-%02d %02d:%02d:%02d" % [d["year"], d["month"], d["day"], d["hour"], d["minute"], d["second"]]
+
+func _timestamp_compact() -> String:
+	var d := Time.get_datetime_dict_from_system()
+	return "%04d%02d%02d_%02d%02d%02d" % [d["year"], d["month"], d["day"], d["hour"], d["minute"], d["second"]]
+
+func _make_report(analysis: Dictionary, source: String) -> Dictionary:
+	if _report_script == null:
+		return {}
+	var rb = _report_script.new(analysis, _style_snapshot)
+	var opts := {"tone_mode": str(_cfg.get("tone_mode", "mixed")), "rhythm": str(_cfg.get("replay_rhythm", "ball")), "generated_at": _now_stamp()}
+	var rep: Dictionary = rb.build(opts)
+	if rep is Dictionary:
+		rep["_source"] = source
+	return rep
+
+func _ensure_live_report() -> void:
+	if not _replay_live_report.is_empty():
+		return
+	if _replay_analysis.is_empty() or not bool(_replay_analysis.get("ok", false)):
+		return
+	var rep := _make_report(_replay_analysis, "live")
+	if rep.is_empty():
+		return
+	_replay_live_report = rep
+	# Keep the panel's current report on the live replay unless the user explicitly opened a file report/history.
+	var take_over := false
+	if not _panel_open:
+		take_over = true
+	elif _panel_awaiting_live:
+		take_over = true
+	elif _report_current.is_empty():
+		take_over = not (_panel_mode == "hint" and not _panel_awaiting_live)
+	elif str(_report_current.get("_source", "")) == "live":
+		take_over = true
+	if take_over:
+		_report_current = rep
+		_report_current_analysis = _replay_analysis
+		_report_current_paths = {}
+		_panel_history_text = ""
+
+func _safe_file_part(s: String) -> String:
+	var out := ""
+	for ch in s:
+		if ch in ["\\", "/", ":", "*", "?", "\"", "<", ">", "|"] or ord(ch) < 32:
+			out += "_"
+		else:
+			out += ch
+	return out.strip_edges()
+
+func _save_report_files(rep: Dictionary) -> Dictionary:
+	if rep.is_empty():
+		return {}
+	DirAccess.make_dir_recursive_absolute(REPORT_DIR)
+	var ts := _timestamp_compact()
+	var base := "BetterAnalysis_%s_%s_%s" % [_safe_file_part(str(rep.get("replay", "replay"))), _safe_file_part(str(rep.get("tone_label", "混合"))), ts]
+	var md_path := REPORT_DIR.path_join(base + ".md")
+	var html_path := REPORT_DIR.path_join(base + ".html")
+	var n := 2
+	while FileAccess.file_exists(md_path) or FileAccess.file_exists(html_path):
+		base = "BetterAnalysis_%s_%s_%s_%d" % [_safe_file_part(str(rep.get("replay", "replay"))), _safe_file_part(str(rep.get("tone_label", "混合"))), ts, n]
+		md_path = REPORT_DIR.path_join(base + ".md")
+		html_path = REPORT_DIR.path_join(base + ".html")
+		n += 1
+	var ok_md := false
+	var ok_html := false
+	var f := FileAccess.open(md_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(str(rep.get("markdown", "")))
+		f.close()
+		ok_md = true
+	var f2 := FileAccess.open(html_path, FileAccess.WRITE)
+	if f2 != null:
+		f2.store_string(str(rep.get("html", "")))
+		f2.close()
+		ok_html = true
+	return {"md": md_path if ok_md else "", "html": html_path if ok_html else "", "ok": ok_md and ok_html, "base": base}
+
+func _maybe_autosave_report() -> void:
+	if _replay_report_saved or _replay_active_path == "" or _replay_analysis.is_empty():
+		return
+	var rp_chk = get_node_or_null("/root/ReplayPlayer")
+	if rp_chk != null and bool(rp_chk.get("is_playing")) and str(rp_chk.get("path")) == _replay_active_path:
+		return
+	if not bool(_replay_analysis.get("ok", false)):
+		_replay_report_saved = true
+		return
+	_ensure_live_report()
+	if _replay_live_report.is_empty():
+		return
+	var paths := _save_report_files(_replay_live_report)
+	_replay_report_saved = true
+	if not paths.is_empty():
+		_replay_live_report["_saved_paths"] = paths
+		if not _report_current.is_empty() and str(_report_current.get("replay", "")) == str(_replay_live_report.get("replay", "")) and str(_report_current.get("_source", "")) == "live":
+			_report_current = _replay_live_report
+			_report_current_analysis = _replay_analysis
+			_report_current_paths = paths
+	if _panel_open:
+		_refresh_panel_history_options()
+		if _panel_mode == "report" and (str(_report_current.get("_source", "")) == "live" or _panel_awaiting_live):
+			_panel_render_current()
+	print(TAG, " auto report saved ok=", bool(paths.get("ok", false)), " md=", str(paths.get("md", "")), " html=", str(paths.get("html", "")))
+
+func _replay_export_status_text() -> String:
+	if _replay_live_report.is_empty():
+		return ""
+	var paths = _replay_live_report.get("_saved_paths", {})
+	if paths is Dictionary and str(paths.get("md", "")) != "":
+		return "已自动保存报告：%s（同名 .html）" % str(paths["md"])
+	return "回放报告已生成，尚未保存到报告目录"
 
 # ============================ Perfect block signal ============================
 func _bind_player_signals() -> void:
@@ -730,7 +1400,7 @@ func _update_touch_toggle() -> void:
 	if not is_instance_valid(_hud_toggle) or not is_instance_valid(_hud_root):
 		return
 	var show_touch := _is_touch_ui()
-	var ctx_ok := true if _test_mode else _can_show_hud_context()
+	var ctx_ok := true if _test_mode else ((not _panel_open) and (_can_show_hud_context() or _can_show_replay_hud_context()))
 	if not show_touch or not ctx_ok or not _booted:
 		_hud_toggle.visible = false
 		return
@@ -777,6 +1447,25 @@ func _ground_canvas_y() -> float:
 			return y
 	return -1.0
 
+func _replay_bar_top_y() -> float:
+	if not is_instance_valid(GameCanvs):
+		return -1.0
+	var rb = GameCanvs.get_node_or_null("ReplayBar")
+	if rb == null or not is_instance_valid(rb):
+		return -1.0
+	if rb is CanvasItem and not (rb as CanvasItem).is_visible_in_tree():
+		return -1.0
+	if rb is Control:
+		var bd = rb.get_node_or_null("Backdrop")
+		if bd is Control and (bd as Control).is_visible_in_tree():
+			var br: Rect2 = (bd as Control).get_global_rect()
+			if br.size.y >= 8.0 and br.size.x >= 80.0:
+				return br.position.y
+		var rr: Rect2 = (rb as Control).get_global_rect()
+		if rr.size.y >= 8.0 and rr.size.x >= 80.0:
+			return rr.position.y
+	return -1.0
+
 func _apply_caption(cap: Dictionary) -> void:
 	if not is_instance_valid(_hud_root) or not is_instance_valid(_hud_panel) or not is_instance_valid(_hud_label):
 		return
@@ -793,7 +1482,7 @@ func _apply_caption(cap: Dictionary) -> void:
 	var tone := str(cap.get("tone", ""))
 	var insets_key := _get_safe_insets(vp)
 	var safe_key := "%s|%.1f|%.1f|%.1f|%.1f" % [str(insets_key.get("source", "")), float(insets_key.get("left", 0.0)), float(insets_key.get("right", 0.0)), float(insets_key.get("top", 0.0)), float(insets_key.get("bottom", 0.0))]
-	var key := "%d|%s|%s|%.1f|%.1f|%.1f|%.2f|%.1f|%.1f|%.1f|%s|%s|%s" % [seq, text, tone, vp.x, vp.y, gy, float(_cfg.get("font_size", 20.0)), float(_cfg.get("opacity", 0.30)), float(_cfg.get("offset_y", 0.0)), float(_cfg.get("duration_scale", 1.0)), str(cap.get("event_id", "")), str(_is_mobile_device()), safe_key]
+	var key := "%s|%d|%s|%s|%.1f|%.1f|%.1f|%.2f|%.1f|%.1f|%.1f|%s|%s|%s" % [("R" if _replay_hud_mode else "L"), seq, text, tone, vp.x, vp.y, gy, float(_cfg.get("font_size", 20.0)), float(_cfg.get("opacity", 0.30)), float(_cfg.get("offset_y", 0.0)), float(_cfg.get("duration_scale", 1.0)), str(cap.get("event_id", "")), str(_is_mobile_device()), safe_key]
 	if key == _last_layout_key and _hud_panel.visible:
 		return
 	_last_layout_key = key
@@ -912,6 +1601,12 @@ func _layout_caption(text: String, seq: int, tone: String, vp: Vector2, gy: floa
 	var off := clampf(float(_cfg.get("offset_y", 0.0)), -24.0, 24.0)
 	var bottom := default_bottom + off
 	bottom = clampf(bottom, top_base + 26.0, vp.y - maxf(10.0, float(insets.get("bottom", 0.0)) + 6.0))
+	var replay_bar_top := -1.0
+	if _replay_hud_mode:
+		replay_bar_top = _replay_bar_top_y()
+		if replay_bar_top > 0.0:
+			# Replay captions sit above the ReplayBar; never cover its buttons/progress.
+			bottom = minf(bottom, replay_bar_top - 8.0)
 	var allowed_top := _allowed_top_for_span(x_left, x_right, top_base, bottom, occupied)
 	if bottom - allowed_top < 40.0:
 		var alt := _find_free_span(vp, occupied, insets, bottom)
@@ -1019,6 +1714,7 @@ func _layout_caption(text: String, seq: int, tone: String, vp: Vector2, gy: floa
 		"density_scale": density_scale, "safe_insets": insets.duplicate(true), "occupied_count": occupied.size(),
 		"physical_scale": [get_window().size.x / vp.x, get_window().size.y / vp.y] if vp.x > 0.0 and vp.y > 0.0 else [0.0, 0.0],
 		"screen_dpi": DisplayServer.screen_get_dpi(), "touch_toggle_rect": [_hud_toggle_rect.position.x, _hud_toggle_rect.position.y, _hud_toggle_rect.size.x, _hud_toggle_rect.size.y],
+		"replay_mode": _replay_hud_mode, "replay_bar_top": replay_bar_top,
 	}
 
 # ============================ Settings UI ============================
@@ -1187,6 +1883,42 @@ func _ensure_settings_ui() -> void:
 	sl_off.value = float(_cfg.get("offset_y", 0.0))
 	# Duration
 	_make_option_block(page, "字幕停留时长（任何句 ≤4.5 秒）", "BetterAnalysis_Duration", DUR_LABELS, "duration_scale", DUR_IDS, 1)
+	# ---- v0.2.0 replay commentary + report ----
+	var rtitle := _label("— 回放自动解说与赛后报告（v0.2.0）—", 18, Color(0.62, 0.86, 1.0, 1.0))
+	rtitle.name = "BetterAnalysis_ReplayTitle"
+	rtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(rtitle)
+	_settings_nodes.append(rtitle)
+	var rhint := _label("回放（含 0.72.10 新录与旧版回放）开始时自动在后台读 .bin/packets 重建事件，与游戏 ReplayPlayer 的播放/暂停/拖动/0.1×–5× 倍速同步；不修改游戏/回放、不依赖 BetterReplay（只读其倍速状态）。≥3×只保留关键句；暂停字幕停留；seek 清字幕并从新位置重建、不剧透。回放结束后自动生成赛后报告并保存到应用报告目录；也可在面板里选回放/看历史。纯本地、无需 API key、不写 player_db。", 14, Color(1, 1, 1, 0.70))
+	rhint.name = "BetterAnalysis_ReplayHint"
+	rhint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rhint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(rhint)
+	_settings_nodes.append(rhint)
+	var cb_rc := _make_check(page, "BetterAnalysis_ReplayEnabled", "开启回放自动解说（沿用当前口吻/时长设置）", 18)
+	cb_rc.button_pressed = bool(_cfg.get("replay_commentary_enabled", true))
+	cb_rc.toggled.connect(func(v: bool) -> void: _ui_set("replay_commentary_enabled", v))
+	_ui["replay_commentary_enabled"] = cb_rc
+	_make_option_block(page, "回放解说节奏", "BetterAnalysis_ReplayRhythm", REPLAY_RHYTHM_LABELS, "replay_rhythm", REPLAY_RHYTHM_IDS, maxi(0, REPLAY_RHYTHM_IDS.find(str(_cfg.get("replay_rhythm", "ball")))))
+	var btn_report := Button.new()
+	btn_report.name = "BetterAnalysis_OpenReportPanel"
+	btn_report.text = "打开回放／赛后报告／历史报告（F10）"
+	btn_report.focus_mode = Control.FOCUS_NONE
+	btn_report.add_theme_font_size_override("font_size", 17)
+	btn_report.custom_minimum_size = Vector2(0, _touch_target_height())
+	btn_report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_report.pressed.connect(_open_report_panel)
+	page.add_child(btn_report)
+	_settings_nodes.append(btn_report)
+	_ui["open_report_btn"] = btn_report
+	var rstatus := _label("", 14, Color(0.80, 0.90, 1.0, 0.90))
+	rstatus.name = "BetterAnalysis_ReplayStatus"
+	rstatus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rstatus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(rstatus)
+	_settings_nodes.append(rstatus)
+	_ui["replay_status_label"] = rstatus
 	# TTS placeholder (reserved, disabled)
 	var cb_tts := _make_check(page, "BetterAnalysis_TtsReserved", "系统 TTS 语音（架构预留，后续版本开放；当前关闭）", 16)
 	cb_tts.button_pressed = false
@@ -1229,6 +1961,10 @@ func _refresh_settings_ui() -> void:
 	for key in ["show_perfect_block_fail", "show_roster_change", "show_reception_process", "show_set_process"]:
 		if _ui.has(key) and is_instance_valid(_ui[key]):
 			_ui[key].set_pressed_no_signal(bool(_cfg.get(key, false)))
+	if _ui.has("replay_commentary_enabled") and is_instance_valid(_ui["replay_commentary_enabled"]):
+		_ui["replay_commentary_enabled"].set_pressed_no_signal(bool(_cfg.get("replay_commentary_enabled", true)))
+	if _ui.has("replay_rhythm") and is_instance_valid(_ui["replay_rhythm"]):
+		_ui["replay_rhythm"].select(maxi(0, REPLAY_RHYTHM_IDS.find(str(_cfg.get("replay_rhythm", "ball")))))
 	if _ui.has("duration_scale") and is_instance_valid(_ui["duration_scale"]):
 		var idx := 0
 		var dv := float(_cfg.get("duration_scale", 1.0))
@@ -1256,6 +1992,24 @@ func _update_settings_labels() -> void:
 	if _ui.has("offset_y_label") and is_instance_valid(_ui["offset_y_label"]):
 		var ov := float(_cfg.get("offset_y", 0.0))
 		_ui["offset_y_label"].text = ("%+d" % int(round(ov))) if absf(ov) > 0.01 else "0"
+	if _ui.has("replay_status_label") and is_instance_valid(_ui["replay_status_label"]):
+		var st := "回放分析：空闲。回放开始会自动后台分析；F10 打开报告面板。"
+		if not _bg_task.is_empty():
+			if str(_bg_task.get("kind", "")) == "live":
+				st = "回放分析：正在后台重建当前回放的回合与事件…（不阻塞回放；完成后字幕开始同步）"
+			else:
+				st = "回放分析：正在后台分析所选回放并生成报告…"
+		elif _panel_message != "":
+			st = _panel_message
+		elif not _replay_analysis.is_empty() and bool(_replay_analysis.get("ok", false)):
+			var rp = get_node_or_null("/root/ReplayPlayer")
+			if rp != null and bool(rp.get("is_playing")):
+				st = "回放分析：已就绪，%d 条解说候选；当前 %s；≥3×只保留关键句。" % [_replay_cues.size(), "播放中"]
+			elif _replay_report_saved and not _replay_live_report.is_empty():
+				st = "回放分析：已结束并自动保存报告（%s）。F10 查看/复制/再导出。" % _replay_report_saved_text()
+			else:
+				st = "回放分析：已就绪，等待回放结束自动保存报告或打开面板导出。"
+		_ui["replay_status_label"].text = st
 
 func _ui_set(key: String, value: Variant) -> void:
 	if _ui_guard:
@@ -1267,12 +2021,678 @@ func _reset_defaults() -> void:
 	_cfg = DEFAULT_CONFIG.duplicate(true)
 	_sanitize_config()
 	_apply_cfg_to_engine()
+	_replay_cues_dirty = true
 	_save_config()
 	_refresh_settings_ui()
 	_last_layout_key = ""
 	if _engine != null:
 		_engine.reset()
 	_apply_caption({})
+	if _panel_open:
+		_refresh_panel_report_text()
+
+func _replay_report_saved_text() -> String:
+	if _replay_live_report.is_empty():
+		return ""
+	var p = _replay_live_report.get("_saved_paths", {})
+	if p is Dictionary:
+		return str(p.get("md", "")).get_file()
+	return ""
+
+# ============================ Report panel UI (v0.2.0) ============================
+func _panel_dark_style(bg: Color, border: Color, radius: int = 10) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+func _style_panel_button(btn: Button, min_h: float = 38.0) -> void:
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_color_override("font_color", Color(0.93, 0.97, 1.0, 0.98))
+	btn.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
+	btn.add_theme_color_override("font_pressed_color", Color(1, 1, 1, 1))
+	btn.add_theme_color_override("font_focus_color", Color(1, 1, 1, 1))
+	btn.add_theme_color_override("font_disabled_color", Color(0.62, 0.68, 0.75, 0.6))
+	btn.add_theme_stylebox_override("normal", _panel_dark_style(Color(0.10, 0.15, 0.22, 0.96), Color(0.35, 0.50, 0.68, 0.65)))
+	btn.add_theme_stylebox_override("hover", _panel_dark_style(Color(0.15, 0.23, 0.34, 0.98), Color(0.52, 0.72, 0.95, 0.85)))
+	btn.add_theme_stylebox_override("pressed", _panel_dark_style(Color(0.20, 0.32, 0.48, 1.0), Color(0.62, 0.82, 1.0, 0.95)))
+	btn.add_theme_stylebox_override("focus", _panel_dark_style(Color(0, 0, 0, 0), Color(0.62, 0.82, 1.0, 0.7)))
+	btn.add_theme_stylebox_override("disabled", _panel_dark_style(Color(0.08, 0.11, 0.16, 0.75), Color(0.25, 0.32, 0.42, 0.5)))
+	btn.custom_minimum_size = Vector2(0, min_h)
+
+func _panel_button(parent: Node, text: String, key: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.name = "BA_ReportBtn_" + key
+	b.text = text
+	_style_panel_button(b)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	_panel_buttons[key] = b
+	return b
+
+func _ensure_report_panel() -> void:
+	if is_instance_valid(_panel_layer) and is_instance_valid(_panel_panel) and is_instance_valid(_panel_body):
+		return
+	_free_report_panel()
+	if not _booted:
+		return
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "BetterAnalysisReportLayer"
+	layer.layer = REPORT_PANEL_LAYER
+	tree.root.add_child(layer)
+	var root := Control.new()
+	root.name = "BA_ReportRoot"
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(root)
+	var dim := ColorRect.new()
+	dim.name = "BA_ReportDim"
+	dim.color = Color(0.01, 0.02, 0.035, 0.74)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.name = "BA_ReportPanel"
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var psb := _panel_dark_style(Color(0.045, 0.065, 0.10, 0.985), Color(0.38, 0.55, 0.74, 0.8), 16)
+	psb.content_margin_left = 14.0
+	psb.content_margin_right = 14.0
+	psb.content_margin_top = 10.0
+	psb.content_margin_bottom = 12.0
+	panel.add_theme_stylebox_override("panel", psb)
+	root.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.name = "BA_ReportVBox"
+	vbox.add_theme_constant_override("separation", 7)
+	panel.add_child(vbox)
+	# Title row
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(title_row)
+	var title := _label("回放与赛后报告", 22, Color(0.94, 0.97, 1.0, 1.0))
+	title.name = "BA_ReportTitle"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true
+	title_row.add_child(title)
+	var btn_close := _panel_button(title_row, "关闭（Esc）", "close", _close_report_panel)
+	btn_close.custom_minimum_size = Vector2(104, 36)
+	# Source row
+	var src_flow := HFlowContainer.new()
+	src_flow.name = "BA_ReportSourceRow"
+	src_flow.add_theme_constant_override("h_separation", 8)
+	src_flow.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(src_flow)
+	var lsrc := _label("回放文件：", 15, Color(0.78, 0.88, 1.0, 0.95))
+	lsrc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	src_flow.add_child(lsrc)
+	var opt := OptionButton.new()
+	opt.name = "BA_ReportReplayOption"
+	_style_panel_button(opt, 36.0)
+	opt.custom_minimum_size = Vector2(300, 36)
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt.fit_to_longest_item = false
+	opt.clip_text = true
+	opt.item_selected.connect(func(_idx: int) -> void: _on_panel_replay_selected())
+	src_flow.add_child(opt)
+	_panel_replay_opt = opt
+	_panel_button(src_flow, "分析所选并生成报告", "analyze_file", _on_panel_analyze_selected)
+	_panel_button(src_flow, "当前回放报告", "live_report", _on_panel_show_live)
+	var btn_pick := _panel_button(src_flow, "选择 .bin 文件…", "pick_file", _on_panel_pick_file)
+	btn_pick.visible = not _is_mobile_device()
+	# Action row
+	var act_flow := HFlowContainer.new()
+	act_flow.name = "BA_ReportActionRow"
+	act_flow.add_theme_constant_override("h_separation", 8)
+	act_flow.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(act_flow)
+	_panel_button(act_flow, "复制文本", "copy", _on_panel_copy)
+	_panel_button(act_flow, "导出 Markdown", "export_md", _on_panel_export_md)
+	_panel_button(act_flow, "导出 HTML", "export_html", _on_panel_export_html)
+	var lbl_dir := _label("报告目录：user://BetterAnalysis/reports", 13, Color(0.68, 0.78, 0.90, 0.85))
+	lbl_dir.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lbl_dir.tooltip_text = ProjectSettings.globalize_path(REPORT_DIR)
+	act_flow.add_child(lbl_dir)
+	# History row
+	var hist_flow := HFlowContainer.new()
+	hist_flow.name = "BA_ReportHistoryRow"
+	hist_flow.add_theme_constant_override("h_separation", 8)
+	hist_flow.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(hist_flow)
+	var lhist := _label("历史报告：", 15, Color(0.78, 0.88, 1.0, 0.95))
+	lhist.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hist_flow.add_child(lhist)
+	var hopt := OptionButton.new()
+	hopt.name = "BA_ReportHistoryOption"
+	_style_panel_button(hopt, 36.0)
+	hopt.custom_minimum_size = Vector2(300, 36)
+	hopt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hopt.fit_to_longest_item = false
+	hopt.clip_text = true
+	hist_flow.add_child(hopt)
+	_panel_history_opt = hopt
+	_panel_button(hist_flow, "查看所选历史", "history_view", _on_panel_history_view)
+	# Status
+	var status := _label("", 13, Color(0.82, 0.90, 1.0, 0.92))
+	status.name = "BA_ReportStatus"
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(status)
+	_panel_status = status
+	# Body
+	var body := RichTextLabel.new()
+	body.name = "BA_ReportBody"
+	body.bbcode_enabled = true
+	body.scroll_active = true
+	body.selection_enabled = true
+	body.fit_content = false
+	body.custom_minimum_size = Vector2(0, 140)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_color_override("default_color", Color(0.90, 0.94, 0.98, 1.0))
+	body.add_theme_font_size_override("normal_font_size", 15)
+	body.add_theme_font_size_override("bold_font_size", 16)
+	body.add_theme_constant_override("line_separation", 3)
+	var bsb := _panel_dark_style(Color(0.025, 0.04, 0.065, 0.92), Color(0.24, 0.35, 0.48, 0.6), 10)
+	bsb.content_margin_left = 12.0
+	bsb.content_margin_right = 12.0
+	bsb.content_margin_top = 10.0
+	bsb.content_margin_bottom = 10.0
+	body.add_theme_stylebox_override("normal", bsb)
+	body.meta_clicked.connect(_on_panel_body_meta)
+	vbox.add_child(body)
+	_panel_layer = layer
+	_panel_root = root
+	_panel_dim = dim
+	_panel_panel = panel
+	_panel_title = title
+	_panel_body = body
+	_panel_source = src_flow
+	_panel_actions = act_flow
+	_panel_last_vp = Vector2.ZERO
+	layer.visible = false
+
+func _free_report_panel() -> void:
+	if is_instance_valid(_panel_layer):
+		_panel_layer.queue_free()
+	_panel_layer = null
+	_panel_root = null
+	_panel_dim = null
+	_panel_panel = null
+	_panel_body = null
+	_panel_title = null
+	_panel_status = null
+	_panel_actions = null
+	_panel_source = null
+	_panel_replay_opt = null
+	_panel_history_opt = null
+	_panel_file_dialog = null
+	_panel_file_dialog_cb = Callable()
+	_panel_buttons.clear()
+	_panel_open = false
+	_panel_awaiting_live = false
+
+func _layout_report_panel() -> void:
+	if not is_instance_valid(_panel_panel):
+		return
+	var vp := get_viewport().get_visible_rect().size
+	if vp == _panel_last_vp:
+		return
+	_panel_last_vp = vp
+	var margin := 10.0 if (_is_mobile_device() or vp.x < 760.0) else 28.0
+	var w := minf(maxf(280.0, vp.x - margin * 2.0), 1180.0)
+	var h := maxf(240.0, vp.y - margin * 2.0)
+	_panel_panel.position = Vector2((vp.x - w) * 0.5, margin)
+	_panel_panel.size = Vector2(w, h)
+	_panel_panel.custom_minimum_size = Vector2(0, 0)
+	if is_instance_valid(_panel_dim):
+		_panel_dim.position = Vector2.ZERO
+		_panel_dim.size = vp
+
+func _open_report_panel() -> void:
+	if not _booted:
+		return
+	_ensure_report_panel()
+	if _panel_layer == null:
+		return
+	_panel_open = true
+	_panel_layer.visible = true
+	_panel_last_vp = Vector2.ZERO
+	_layout_report_panel()
+	_panel_buttons["pick_file"].visible = not _is_mobile_device()
+	_populate_panel_sources()
+	_refresh_panel_history_options()
+	_panel_awaiting_live = false
+	_panel_mode = "report"
+	_panel_history_text = ""
+	_panel_message = ""
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	var playing := rp != null and bool(rp.get("is_playing"))
+	if not _report_current.is_empty():
+		_panel_render_current()
+	elif playing and _replay_active_path != "" and (_replay_analysis.is_empty() or not _replay_analysis.get("ok", false)):
+		_panel_awaiting_live = true
+		_panel_render_hint("当前回放正在后台分析，完成后自动显示赛后报告…\n回放本身不会被阻塞；回放结束后报告会自动保存到报告目录。")
+	elif playing and not _replay_live_report.is_empty():
+		_panel_render_current()
+	else:
+		_panel_render_hint("尚未生成报告。\n• 开始任意回放后会自动后台分析；回放结束后自动生成并保存 Markdown/HTML。\n• 在「回放文件」选择一条 .bin，点「分析所选并生成报告」。\n• 历史报告保存在：%s" % ProjectSettings.globalize_path(REPORT_DIR))
+	_layout_report_panel()
+	print(TAG, " report panel open mode=", _panel_mode)
+
+func _close_report_panel() -> void:
+	_panel_open = false
+	if is_instance_valid(_panel_layer):
+		_panel_layer.visible = false
+	_panel_mode = "report"
+	_panel_history_text = ""
+	_panel_awaiting_live = false
+	_panel_selected_path = ""
+	print(TAG, " report panel closed")
+
+func _populate_panel_sources() -> void:
+	if not is_instance_valid(_panel_replay_opt):
+		return
+	var prev_sel := _panel_selected_path
+	if prev_sel == "" and _panel_replay_paths.size() > 0 and _panel_replay_opt.selected >= 0 and _panel_replay_opt.selected < _panel_replay_paths.size():
+		prev_sel = str(_panel_replay_paths[_panel_replay_opt.selected])
+	var paths: Array = []
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	var active_path := str(rp.get("path")) if rp != null else ""
+	if _replay_active_path != "" and _replay_active_path != active_path:
+		active_path = _replay_active_path
+	if active_path != "" and FileAccess.file_exists(active_path):
+		paths.append(active_path)
+	var seen := {}
+	for p in paths: seen[p] = true
+	if _panel_selected_path != "" and FileAccess.file_exists(_panel_selected_path) and not seen.has(_panel_selected_path):
+		paths.append(_panel_selected_path); seen[_panel_selected_path] = true
+	var dirs: Array = []
+	var rr = get_node_or_null("/root/ReplayRecorder")
+	if rr != null:
+		var dp := str(rr.get("dir_path"))
+		if dp != "": dirs.append(dp)
+	dirs.append("user://replays")
+	var found: Array = []
+	for dpath in dirs:
+		var dpath_s: String = str(dpath)
+		var d := DirAccess.open(dpath_s)
+		if d == null:
+			continue
+		for fn in d.get_files():
+			if not fn.to_lower().ends_with(".bin"):
+				continue
+			var full: String = dpath_s.path_join(str(fn))
+			if not seen.has(full) and FileAccess.file_exists(full):
+				seen[full] = true
+				found.append({"path": full, "name": fn, "mtime": FileAccess.get_modified_time(full)})
+	found.sort_custom(func(a, b): return int(a["mtime"]) > int(b["mtime"]) if int(a["mtime"]) != int(b["mtime"]) else str(a["name"]) < str(b["name"]))
+	for f in found:
+		paths.append(str(f["path"]))
+	_panel_replay_paths = paths
+	_panel_replay_opt.clear()
+	if paths.is_empty():
+		_panel_replay_opt.add_item("（回放目录暂无 .bin；PC 可点「选择 .bin 文件…」）")
+		_panel_replay_opt.disabled = true
+		return
+	_panel_replay_opt.disabled = false
+	var sel_idx := 0
+	for i in range(paths.size()):
+		var pth := str(paths[i])
+		var label := pth.get_file()
+		if pth == active_path:
+			label = "【当前回放】" + label
+		elif pth == _panel_selected_path:
+			label = "【已选择】" + label
+		_panel_replay_opt.add_item(label)
+		if pth == prev_sel:
+			sel_idx = i
+	_panel_replay_opt.select(sel_idx)
+
+func _refresh_panel_history_options() -> void:
+	if not is_instance_valid(_panel_history_opt):
+		return
+	var prev_sel := -1
+	if _panel_history_opt.selected >= 0 and _panel_history_opt.item_count > 0:
+		prev_sel = _panel_history_opt.selected
+	var arr: Array = []
+	var d := DirAccess.open(REPORT_DIR)
+	if d != null:
+		for fn in d.get_files():
+			if fn.to_lower().ends_with(".md"):
+				var full := REPORT_DIR.path_join(fn)
+				arr.append({"path": full, "name": fn, "mtime": FileAccess.get_modified_time(full)})
+	arr.sort_custom(func(a, b): return int(a["mtime"]) > int(b["mtime"]) if int(a["mtime"]) != int(b["mtime"]) else str(a["name"]) > str(b["name"]))
+	_panel_history_paths = []
+	_panel_history_opt.clear()
+	for f in arr:
+		_panel_history_paths.append(str(f["path"]))
+		_panel_history_opt.add_item(str(f["name"]).trim_prefix("BetterAnalysis_").trim_suffix(".md"))
+	if _panel_history_paths.is_empty():
+		_panel_history_opt.add_item("（暂无历史报告）")
+		_panel_history_opt.disabled = true
+	else:
+		_panel_history_opt.disabled = false
+		_panel_history_opt.select(clampi(prev_sel, 0, _panel_history_paths.size() - 1))
+
+func _update_panel_buttons() -> void:
+	var has_report := _panel_mode == "report" and not _report_current.is_empty()
+	var has_history := _panel_mode == "history" and _panel_history_text != ""
+	for k in ["copy", "export_md", "export_html"]:
+		if _panel_buttons.has(k) and is_instance_valid(_panel_buttons[k]):
+			_panel_buttons[k].disabled = not (has_report or (k == "copy" and has_history))
+	for k in ["history_view"]:
+		if _panel_buttons.has(k) and is_instance_valid(_panel_buttons[k]):
+			_panel_buttons[k].disabled = _panel_history_paths.is_empty()
+	if _panel_buttons.has("pick_file") and is_instance_valid(_panel_buttons["pick_file"]):
+		_panel_buttons["pick_file"].visible = not _is_mobile_device()
+
+func _panel_render_current() -> void:
+	if _report_current.is_empty() or not is_instance_valid(_panel_body):
+		_panel_render_hint("尚未生成报告。")
+		return
+	_panel_mode = "report"
+	_panel_history_text = ""
+	var rep: Dictionary = _report_current
+	if is_instance_valid(_panel_title):
+		_panel_title.text = str(rep.get("title", "BetterAnalysis 赛后分析"))
+	if is_instance_valid(_panel_body):
+		_panel_body.bbcode_enabled = true
+		_panel_body.text = str(rep.get("bbcode", rep.get("plain", "")))
+		var sb = _panel_body.get_v_scroll_bar()
+		if sb != null:
+			sb.value = 0
+	var src_txt := "当前回放" if str(rep.get("_source", "live")) == "live" else "所选回放文件"
+	var saved_txt := ""
+	var paths = _report_current_paths
+	if paths is Dictionary and str(paths.get("md", "")) != "":
+		saved_txt = " ｜ 已保存：%s（同名 .html）" % str(paths["md"])
+	if is_instance_valid(_panel_status):
+		_panel_status.text = "报告：%s ｜ 口吻：%s（仅解说文案） ｜ 节奏：%s%s" % [src_txt, str(rep.get("tone_label", "混合")), ("逐球" if str(rep.get("rhythm", "ball")) == "ball" else "关键时刻"), saved_txt]
+	_update_panel_buttons()
+
+func _escape_bb_text(s: String) -> String:
+	return s.replace("[", "[lb]")
+
+func _panel_render_hint(text: String) -> void:
+	_panel_mode = "hint"
+	if is_instance_valid(_panel_title):
+		_panel_title.text = "回放与赛后报告"
+	if is_instance_valid(_panel_body):
+		_panel_body.bbcode_enabled = true
+		_panel_body.text = _escape_bb_text(text)
+		var sb = _panel_body.get_v_scroll_bar()
+		if sb != null:
+			sb.value = 0
+	if is_instance_valid(_panel_status):
+		_panel_status.text = _panel_message
+	_update_panel_buttons()
+
+func _panel_render_history(path: String) -> void:
+	if path == "" or not FileAccess.file_exists(path):
+		_panel_message = "历史报告不存在"
+		_panel_render_hint(_panel_message)
+		return
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		_panel_message = "读取历史报告失败"
+		_panel_render_hint(_panel_message)
+		return
+	_panel_history_text = f.get_as_text()
+	f.close()
+	_panel_mode = "history"
+	if is_instance_valid(_panel_title):
+		_panel_title.text = "历史报告 · " + path.get_file()
+	if is_instance_valid(_panel_body):
+		_panel_body.bbcode_enabled = false
+		_panel_body.text = _panel_history_text
+		var sb = _panel_body.get_v_scroll_bar()
+		if sb != null:
+			sb.value = 0
+	if is_instance_valid(_panel_status):
+		_panel_status.text = "历史报告（Markdown 原文）：%s ｜ 如需重新生成带逐球对照的新报告，请分析对应回放。" % path
+	_update_panel_buttons()
+
+func _refresh_panel_report_text() -> void:
+	if not _panel_open or _panel_mode != "report" or _report_current.is_empty():
+		return
+	if _report_current_analysis.is_empty() or not bool(_report_current_analysis.get("ok", false)):
+		return
+	var src := str(_report_current.get("_source", "live"))
+	var saved = _report_current.get("_saved_paths", {})
+	var rep := _make_report(_report_current_analysis, src)
+	if rep.is_empty():
+		return
+	if saved is Dictionary and not saved.is_empty():
+		rep["_saved_paths"] = saved
+	_report_current = rep
+	if src == "live" and not _replay_live_report.is_empty():
+		_replay_live_report = rep
+		if _replay_report_saved and saved is Dictionary:
+			_report_current_paths = saved
+		else:
+			_report_current_paths = {}
+	else:
+		_report_current_paths = saved if saved is Dictionary else {}
+	_panel_render_current()
+
+func _panel_on_live_ready() -> void:
+	if not _panel_open:
+		return
+	_populate_panel_sources()
+	_refresh_panel_history_options()
+	if _panel_awaiting_live or (_panel_mode == "report" and str(_report_current.get("_source", "")) == "live"):
+		_panel_awaiting_live = false
+		_panel_render_current()
+	elif _panel_mode == "hint" and not _panel_awaiting_live:
+		# Waiting for a selected-file report: keep the hint/status until that task returns.
+		pass
+
+func _on_panel_replay_selected() -> void:
+	if _panel_replay_opt == null:
+		return
+	var idx := _panel_replay_opt.selected
+	if idx >= 0 and idx < _panel_replay_paths.size():
+		var p := str(_panel_replay_paths[idx])
+		_panel_selected_path = p if p != _replay_active_path else ""
+		_panel_message = "已选择：%s（点「分析所选并生成报告」）" % p.get_file()
+		if is_instance_valid(_panel_status) and _panel_mode != "history":
+			_panel_status.text = _panel_message
+
+func _on_panel_analyze_selected() -> void:
+	var idx := _panel_replay_opt.selected if _panel_replay_opt != null else -1
+	if idx < 0 or idx >= _panel_replay_paths.size():
+		_panel_message = "没有可分析的回放文件；PC 可点「选择 .bin 文件…」，或先开始一条回放。"
+		if is_instance_valid(_panel_status):
+			_panel_status.text = _panel_message
+		return
+	var path := str(_panel_replay_paths[idx])
+	if path == "" or not FileAccess.file_exists(path):
+		_panel_message = "回放文件不存在或不可读：%s" % path
+		if is_instance_valid(_panel_status):
+			_panel_status.text = _panel_message
+		return
+	_request_report_for_path(path)
+
+func _request_report_for_path(path: String) -> void:
+	if path == "" or not FileAccess.file_exists(path):
+		_panel_message = "回放文件不存在或不可读：%s" % path
+		_panel_render_hint(_panel_message)
+		return
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	var playing := rp != null and bool(rp.get("is_playing"))
+	if path == _replay_active_path and (playing or _is_live_task_pending(path)):
+		if not _replay_live_report.is_empty():
+			_report_current = _replay_live_report
+			_report_current_analysis = _replay_analysis
+			_report_current_paths = _replay_live_report.get("_saved_paths", {})
+			_panel_awaiting_live = false
+			_panel_render_current()
+		else:
+			_panel_awaiting_live = true
+			_panel_message = "当前回放正在后台分析，完成后自动显示…"
+			_panel_render_hint(_panel_message)
+			if is_instance_valid(_panel_status):
+				_panel_status.text = _panel_message
+		return
+	_panel_selected_path = path
+	_panel_awaiting_live = false
+	_panel_message = "正在后台分析所选回放并生成报告：%s …" % path.get_file()
+	_panel_render_hint("正在后台分析：%s\n完成后自动显示报告，并把 Markdown/HTML 保存到报告目录；分析在后台线程进行，不阻塞回放/界面。" % path.get_file())
+	if is_instance_valid(_panel_status):
+		_panel_status.text = _panel_message
+	_update_settings_labels()
+	_queue_bg_task({"kind": "report", "path": path, "opts": {}})
+
+func _on_report_analysis_done(task: Dictionary, res: Dictionary) -> void:
+	var path := str(task.get("path", ""))
+	if not bool(res.get("ok", false)):
+		_panel_message = "无法生成报告：%s（%s）" % [str(res.get("message", "未知错误")), str(res.get("code", ""))]
+		_panel_awaiting_live = false
+		if _panel_open:
+			_panel_render_hint(_panel_message)
+		print(TAG, " report analysis failed file=", path.get_file(), " code=", str(res.get("code", "")), " msg=", str(res.get("message", "")))
+		return
+	var rep := _make_report(res, "file")
+	var paths := _save_report_files(rep)
+	if rep.is_empty():
+		_panel_message = "报告生成失败（组件未加载）"
+		if _panel_open: _panel_render_hint(_panel_message)
+		return
+	rep["_saved_paths"] = paths
+	_report_current = rep
+	_report_current_analysis = res
+	_report_current_paths = paths
+	_panel_awaiting_live = false
+	_panel_history_text = ""
+	_panel_mode = "report"
+	_panel_message = "已生成报告并保存：%s（同名 .html）" % str(paths.get("md", ""))
+	if _panel_open:
+		_refresh_panel_history_options()
+		_panel_render_current()
+		if is_instance_valid(_panel_status):
+			_panel_status.text = str(_panel_status.text) + " ｜ 已保存：" + str(paths.get("md", ""))
+	print(TAG, " report generated file=", path.get_file(), " ok=", bool(paths.get("ok", false)), " md=", str(paths.get("md", "")), " html=", str(paths.get("html", "")), " md_bytes=", str(rep.get("markdown", "")).length(), " html_bytes=", str(rep.get("html", "")).length())
+	_update_settings_labels()
+
+func _on_panel_show_live() -> void:
+	var rp = get_node_or_null("/root/ReplayPlayer")
+	if _replay_active_path == "":
+		_panel_message = "当前没有回放记录；请先开始一条回放，或在「回放文件」选择 .bin 分析。"
+		if is_instance_valid(_panel_status):
+			_panel_status.text = _panel_message
+		return
+	if not _replay_live_report.is_empty():
+		_report_current = _replay_live_report
+		_report_current_analysis = _replay_analysis
+		var saved = _replay_live_report.get("_saved_paths", {})
+		_report_current_paths = saved if saved is Dictionary else {}
+		_panel_awaiting_live = false
+		_panel_render_current()
+	elif not _replay_analysis.is_empty() and bool(_replay_analysis.get("ok", false)):
+		_ensure_live_report()
+		if not _replay_live_report.is_empty():
+			_report_current = _replay_live_report
+			_report_current_analysis = _replay_analysis
+			_report_current_paths = {}
+			_panel_render_current()
+	elif _is_live_task_pending(_replay_active_path) or (rp != null and bool(rp.get("is_playing"))):
+		_panel_awaiting_live = true
+		_panel_message = "当前回放正在后台分析，完成后自动显示…"
+		_panel_render_hint(_panel_message)
+		if is_instance_valid(_panel_status):
+			_panel_status.text = _panel_message
+	else:
+		_panel_message = "当前回放还没有可用分析结果；可点「分析所选并生成报告」重新分析。"
+		if is_instance_valid(_panel_status):
+			_panel_status.text = _panel_message
+
+func _on_panel_history_view() -> void:
+	if _panel_history_opt == null or _panel_history_paths.is_empty():
+		return
+	var idx := _panel_history_opt.selected
+	if idx < 0 or idx >= _panel_history_paths.size():
+		return
+	_panel_render_history(str(_panel_history_paths[idx]))
+
+func _on_panel_copy() -> void:
+	var text := ""
+	if _panel_mode == "report" and not _report_current.is_empty():
+		text = str(_report_current.get("plain", _report_current.get("markdown", "")))
+	elif _panel_mode == "history" and _panel_history_text != "":
+		text = _panel_history_text
+	if text == "":
+		return
+	DisplayServer.clipboard_set(text)
+	_panel_message = "已复制文本（%d 字）到剪贴板。" % text.length()
+	if is_instance_valid(_panel_status):
+		_panel_status.text = _panel_message
+	print(TAG, " copied report text chars=", text.length())
+
+func _panel_export_report() -> void:
+	if _panel_mode != "report" or _report_current.is_empty():
+		return
+	var paths := _save_report_files(_report_current)
+	_report_current_paths = paths
+	_report_current["_saved_paths"] = paths
+	if str(_report_current.get("_source", "")) == "live" and not _replay_live_report.is_empty():
+		_replay_live_report = _report_current
+	_refresh_panel_history_options()
+	if bool(paths.get("ok", false)):
+		_panel_message = "已导出 Markdown/HTML 到：%s（同名 .html）；应用报告目录：%s" % [str(paths.get("md", "")), ProjectSettings.globalize_path(REPORT_DIR)]
+	else:
+		_panel_message = "导出失败：无法写入报告目录 %s" % ProjectSettings.globalize_path(REPORT_DIR)
+	if is_instance_valid(_panel_status):
+		_panel_status.text = _panel_message
+	_panel_render_current()
+	if is_instance_valid(_panel_status):
+		_panel_status.text = str(_panel_status.text) + " ｜ " + _panel_message
+	_update_panel_buttons()
+	print(TAG, " export report ok=", bool(paths.get("ok", false)), " md=", str(paths.get("md", "")), " html=", str(paths.get("html", "")))
+
+func _on_panel_export_md() -> void:
+	_panel_export_report()
+
+func _on_panel_export_html() -> void:
+	_panel_export_report()
+
+func _on_panel_body_meta(meta: String) -> void:
+	# Allow meta links like "copy:..." / "export:..." from the in-game report body.
+	if meta == "copy":
+		_on_panel_copy()
+	elif meta == "export":
+		_panel_export_report()
+
+func _on_panel_pick_file() -> void:
+	if _is_mobile_device():
+		return
+	if _panel_file_dialog == null or not is_instance_valid(_panel_file_dialog):
+		var fd := FileDialog.new()
+		fd.name = "BA_ReportFileDialog"
+		fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		fd.access = FileDialog.ACCESS_FILESYSTEM
+		fd.filters = PackedStringArray(["*.bin ; Cyber Volleyball 回放"])
+		fd.title = "选择要分析的回放（.bin）"
+		fd.file_selected.connect(_on_panel_file_picked)
+		_panel_layer.add_child(fd)
+		_panel_file_dialog = fd
+	_panel_file_dialog.popup_centered_ratio(0.72)
+
+func _on_panel_file_picked(path: String) -> void:
+	if path == "":
+		return
+	_panel_selected_path = path
+	_populate_panel_sources()
+	_request_report_for_path(path)
 
 # ============================ Test hooks ============================
 func test_begin(force_visible: bool = true) -> void:
@@ -1370,6 +2790,21 @@ func get_debug_state() -> Dictionary:
 		"touch_toggle_text": str(_hud_toggle.text) if is_instance_valid(_hud_toggle) else "",
 		"safe_insets": _get_safe_insets(get_viewport().get_visible_rect().size),
 		"mobile_input_mode": _mobile_input_mode(),
+		"replay_active_path": _replay_active_path, "replay_analysis_path": _replay_analysis_path,
+		"replay_analysis_ok": (not _replay_analysis.is_empty() and bool(_replay_analysis.get("ok", false))),
+		"replay_analysis_code": str(_replay_analysis.get("code", "")),
+		"replay_summary": _replay_analysis.get("summary", {}) if not _replay_analysis.is_empty() else {},
+		"replay_cues_count": _replay_cues.size(), "replay_cues_dirty": _replay_cues_dirty,
+		"replay_cue": _replay_active_cue_debug.duplicate(true), "replay_speed": _replay_speed_current,
+		"replay_report_saved": _replay_report_saved, "replay_live_report_title": str(_replay_live_report.get("title", "")),
+		"replay_live_report_paths": _replay_live_report.get("_saved_paths", {}),
+		"replay_hud_mode": _replay_hud_mode, "replay_hud_last_key": _replay_last_caption_key,
+		"replay_hud_was_active": _replay_hud_was_active,
+		"replay_bg_busy": _bg_thread != null, "replay_bg_task_kind": str(_bg_task.get("kind", "")), "replay_bg_pending": _bg_pending.size(),
+		"panel_open": _panel_open, "panel_mode": _panel_mode, "panel_message": _panel_message,
+		"report_current_title": str(_report_current.get("title", "")), "report_current_source": str(_report_current.get("_source", "")),
+		"report_current_paths": _report_current_paths.duplicate(true),
+		"report_has_markdown": str(_report_current.get("markdown", "")).length(), "report_has_html": str(_report_current.get("html", "")).length(),
 	}
 
 func _mobile_input_mode() -> Dictionary:
