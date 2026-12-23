@@ -4,7 +4,7 @@ extends Node
 ## v0.1.0 P0：实时局面解说字幕 HUD + 设置保持。P2 BYOK/TTS 仅预留、默认关闭。
 
 const TAG := "[BetterAnalysis]"
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 const CONFIG_PATH := "user://BetterAnalysis.json"
 const REPORT_DIR := "user://BetterAnalysis/reports"
 const SETTINGS_PAGE := "显示"
@@ -77,6 +77,34 @@ var _test_force_visible := true
 var _test_now_ms := 0
 var _safe_override: Dictionary = {}
 
+# ---- v0.3.0 realtime hot-path caches (event-driven HUD; no per-frame layout/scan) ----
+var _perf_on := false
+var _perf: Dictionary = {}
+var _ctx_refs: Dictionary = {}
+var _ctx_refs_token := -1
+var _allow_token := -1
+var _allow_cached := false
+var _context_token := -1
+var _context_cached := false
+var _applied_sig := ""
+var _applied_vp := Vector2.ZERO
+var _next_touch_toggle_ms := 0
+var _next_bind_ms := 0
+var _safe_cache_vp := Vector2.ZERO
+var _safe_cache_until := 0
+var _safe_cache: Dictionary = {}
+var _occ_cache_vp := Vector2.ZERO
+var _occ_cache_until := 0
+var _occ_cache_rects: Array = []
+var _wrap_cache: Dictionary = {}
+var _width_cache: Dictionary = {}
+var _touch_ui_val := false
+var _touch_ui_valid := false
+var _gamecanvs_signals_connected := false
+var _game_has_typing_left := false
+var _typing_windows: Array = []
+var _typing_windows_ms := -100000
+
 # ---- v0.2.0 replay/report state ----
 var _engine_script: GDScript = null
 var _replay_script: GDScript = null
@@ -134,14 +162,107 @@ var _panel_file_dialog_cb: Callable
 var _panel_last_vp := Vector2.ZERO
 var _panel_awaiting_live := false
 
+# ============================ v0.3.0 hot-path helpers ============================
+func _pa(k: String, t0: int) -> void:
+	if not _perf_on:
+		return
+	var d := Time.get_ticks_usec() - t0
+	var e = _perf.get(k)
+	if e == null:
+		_perf[k] = {"n": 1, "sum": d, "max": d}
+	else:
+		e["n"] = int(e["n"]) + 1
+		e["sum"] = int(e["sum"]) + d
+		if d > int(e["max"]): e["max"] = d
+
+func get_perf_state() -> Dictionary:
+	var out := {"on": _perf_on, "sections": _perf.duplicate(true)}
+	if _engine != null and _engine.get("prof_on"):
+		out["engine"] = _engine.get("prof").duplicate(true)
+	return out
+
+func _invalidate_hot_caches(clear_measure: bool = false) -> void:
+	_allow_token = -1
+	_applied_sig = ""
+	_last_layout_key = ""
+	_safe_cache_until = 0
+	_occ_cache_until = 0
+	_next_touch_toggle_ms = 0
+	if clear_measure:
+		_wrap_cache.clear()
+		_width_cache.clear()
+
+func _refresh_ctx_refs(force: bool = true) -> void:
+	# Cache persistent GameCanvs node references; rescan only at boot / child tree change / stale token.
+	var tok := int(Engine.get_process_frames() / 60)
+	if not force and not _ctx_refs.is_empty() and tok == _ctx_refs_token:
+		return
+	_ctx_refs_token = tok
+	if not is_instance_valid(GameCanvs):
+		_ctx_refs = {}
+		return
+	_ctx_refs = {
+		"setting": GameCanvs.get("setting"), "menu": GameCanvs.get("menu"),
+		"player_message": GameCanvs.get("player_message"), "message_control": GameCanvs.get("message_control"),
+		"message": GameCanvs.get("message"), "card_control": GameCanvs.get("card_control"),
+		"mobile_control": GameCanvs.get("mobile_control"),
+		"card_root": GameCanvs.get_node_or_null("FightControl/CardControl"),
+		"replay_player": get_node_or_null("/root/ReplayPlayer"),
+		"tutorial_nodes": [],
+	}
+	var tut: Array = []
+	for ch in GameCanvs.get_children():
+		var cn := str(ch.name)
+		if cn == "TutorialKeyPanel":
+			tut.append(ch)
+		elif cn == "TutorialOverlay":
+			tut.append(ch)
+	_ctx_refs["tutorial_nodes"] = tut
+
+func _on_gamecanvs_child_changed(_node: Node) -> void:
+	_refresh_ctx_refs(true)
+	_occ_cache_until = 0
+	_touch_ui_val = false
+	_touch_ui_valid = false
+
+func _connect_gamecanvs_signals() -> void:
+	if _gamecanvs_signals_connected or not is_instance_valid(GameCanvs):
+		return
+	if not GameCanvs.child_entered_tree.is_connected(_on_gamecanvs_child_changed):
+		GameCanvs.child_entered_tree.connect(_on_gamecanvs_child_changed)
+	if not GameCanvs.child_exiting_tree.is_connected(_on_gamecanvs_child_changed):
+		GameCanvs.child_exiting_tree.connect(_on_gamecanvs_child_changed)
+	_gamecanvs_signals_connected = true
+
+func _get_allow_cached() -> bool:
+	var tok := Engine.get_process_frames()
+	if tok == _allow_token:
+		return _allow_cached
+	_allow_token = tok
+	_allow_cached = bool(_cfg.get("enabled", true)) and _get_context_cached()
+	return _allow_cached
+
+func _get_context_cached() -> bool:
+	var tok := Engine.get_process_frames()
+	if tok == _context_token:
+		return _context_cached
+	_context_token = tok
+	_context_cached = _can_show_hud_context()
+	return _context_cached
+
 # ============================ Lifecycle ============================
 func apply(mod_root: String) -> void:
 	_booted = true
 	_root = mod_root
+	_perf_on = OS.get_environment("BA_PROFILE") == "1"
 	# Run late in the frame so captions follow ReplayPlayer/BetterReplay's manual stepping on the same frame.
 	process_priority = 100
 	_load_config()
 	_load_engine()
+	_game_has_typing_left = Game.has_method("message_typing_left")
+	_connect_gamecanvs_signals()
+	_refresh_ctx_refs(true)
+	_invalidate_hot_caches(true)
 	_bind_player_signals()
 	_connect_replay_hook()
 	set_process(true)
@@ -155,6 +276,12 @@ func reset() -> void:
 	set_physics_process(false)
 	_unbind_player_signals()
 	_disconnect_replay_hook()
+	if _gamecanvs_signals_connected and is_instance_valid(GameCanvs):
+		if GameCanvs.child_entered_tree.is_connected(_on_gamecanvs_child_changed):
+			GameCanvs.child_entered_tree.disconnect(_on_gamecanvs_child_changed)
+		if GameCanvs.child_exiting_tree.is_connected(_on_gamecanvs_child_changed):
+			GameCanvs.child_exiting_tree.disconnect(_on_gamecanvs_child_changed)
+	_gamecanvs_signals_connected = false
 	_free_hud()
 	_free_settings_ui()
 	_free_report_panel()
@@ -163,6 +290,11 @@ func reset() -> void:
 	_last_layout_key = ""
 	_last_layout_metrics = {}
 	_test_mode = false
+	_perf.clear()
+	_ctx_refs.clear()
+	_typing_windows.clear()
+	_typing_windows_ms = -100000
+	_invalidate_hot_caches(true)
 	if _engine != null:
 		_engine.reset()
 	_replay_active_path = ""
@@ -319,7 +451,12 @@ func _set_cfg_value(key: String, value: Variant) -> void:
 		_apply_caption({})
 	if _panel_open and _report_current.is_empty() == false:
 		_refresh_panel_report_text()
-	_last_layout_key = ""
+	_invalidate_hot_caches(key in ["font_size", "opacity", "offset_y", "duration_scale"])
+	if key == "show_roster_change" and _engine != null:
+		_engine.call("_on_roster_cfg_changed")
+	if key == "enabled" and _engine != null and not bool(_cfg.get("enabled", true)):
+		_engine.reset()
+		_was_active = false
 
 # ============================ Live tap ============================
 func _is_game_active() -> bool:
@@ -335,54 +472,77 @@ func _is_game_active() -> bool:
 		return false
 	return true
 
+func _is_typing_fast() -> bool:
+	# Equivalent to Game.is_typing() for input focus, without its per-call full-scene find_children("*","Window") scan.
+	# 0.2.0 profiling: Game.is_typing() cost ~0.77 ms PER CALL on 0.72.10 because it walks the whole tree for Windows.
+	var tree := get_tree()
+	if tree == null:
+		return false
+	var fo := tree.root.gui_get_focus_owner()
+	if fo is LineEdit or fo is TextEdit:
+		return true
+	var now := Time.get_ticks_msec()
+	if now >= _typing_windows_ms:
+		_typing_windows_ms = now + 250
+		_typing_windows = tree.root.find_children("*", "Window", true, false)
+	for w in _typing_windows:
+		if w == null or not is_instance_valid(w) or not w is Window:
+			continue
+		if not (w as Window).visible:
+			continue
+		var wf = (w as Window).gui_get_focus_owner()
+		if wf is LineEdit or wf is TextEdit:
+			return true
+	return false
+
 func _can_show_hud_context() -> bool:
 	if not _is_game_active():
 		return false
 	if bool(Game.get("is_stop")):
 		return false
-	if Game.is_typing():
+	if _is_typing_fast():
 		return false
 	if bool(Game.get("is_in_setting")):
 		return false
-	var st = GameCanvs.get("setting")
+	if _ctx_refs.is_empty() or _ctx_refs_token != int(Engine.get_process_frames() / 60):
+		_refresh_ctx_refs(false)
+	var st = _ctx_refs.get("setting")
 	if st != null and is_instance_valid(st) and bool(st.get("visible")):
 		return false
-	var menu = GameCanvs.get("menu")
+	var menu = _ctx_refs.get("menu")
 	if menu != null and is_instance_valid(menu) and bool(menu.get("visible")):
 		return false
-	var pm = GameCanvs.get("player_message")
+	var pm = _ctx_refs.get("player_message")
 	if pm != null and is_instance_valid(pm) and bool(pm.get("visible")):
 		return false
 	var msgs = Game.get("messages")
 	if msgs is Array and (msgs as Array).size() > 0:
 		return false
-	var mc = GameCanvs.get("message_control")
+	var mc = _ctx_refs.get("message_control")
 	if mc != null and is_instance_valid(mc) and mc is Control and (mc as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
 		return false
-	# Native center message/tutorial text (FightControl/Message, e.g. new-player coaching lines): never cover it.
-	var native_msg = GameCanvs.get("message")
-	if native_msg is RichTextLabel and (native_msg as RichTextLabel).visible and (native_msg as RichTextLabel).text.strip_edges() != "":
+	var native_msg = _ctx_refs.get("message")
+	if native_msg is RichTextLabel and (native_msg as RichTextLabel).visible:
+		var nmtxt: String = (native_msg as RichTextLabel).text
+		if nmtxt.length() > 0 and nmtxt.strip_edges().length() > 0:
+			return false
+	if _game_has_typing_left and float(Game.call("message_typing_left")) > 0.0:
 		return false
-	if Game.has_method("message_typing_left") and float(Game.call("message_typing_left")) > 0.0:
-		return false
-	# Player-card / shop overlay (opened with the card button or the new-player guide).
-	var cc = GameCanvs.get("card_control")
+	var cc = _ctx_refs.get("card_control")
 	if cc != null and is_instance_valid(cc):
 		if bool(cc.get("vis")):
 			return false
 		var cmain = cc.get("main_control")
-		if cmain is CanvasItem and (cmain as CanvasItem).is_visible_in_tree():
+		if cmain is CanvasItem and (cmain as CanvasItem).visible and (cmain as CanvasItem).is_visible_in_tree():
 			return false
 		var cinfo = cc.get("info_panel")
-		if cinfo is CanvasItem and (cinfo as CanvasItem).is_visible_in_tree():
+		if cinfo is CanvasItem and (cinfo as CanvasItem).visible and (cinfo as CanvasItem).is_visible_in_tree():
 			return false
-	# New-player tutorial overlay/key panel are direct children of GameCanvs.
-	for ch in GameCanvs.get_children():
-		if ch is CanvasItem and (ch as CanvasItem).is_visible_in_tree():
-			var cn := str(ch.name)
-			if cn == "TutorialKeyPanel":
+	for ch in _ctx_refs.get("tutorial_nodes", []):
+		if ch != null and is_instance_valid(ch) and ch is CanvasItem and (ch as CanvasItem).visible and (ch as CanvasItem).is_visible_in_tree():
+			if str(ch.name) == "TutorialKeyPanel":
 				return false
-			if cn == "TutorialOverlay":
+			if str(ch.name) == "TutorialOverlay":
 				var spot = ch.get_node_or_null("Spot")
 				if spot is CanvasItem and (spot as CanvasItem).is_visible_in_tree():
 					return false
@@ -452,51 +612,79 @@ func _read_live_snapshot() -> Dictionary:
 func _physics_process(_delta: float) -> void:
 	if not _booted or _test_mode:
 		return
+	var _t_all := Time.get_ticks_usec()
 	if _engine == null:
 		return
-	_bind_player_signals()
-	var now := Time.get_ticks_msec()
-	if not _is_game_active():
+	# v0.3.0: when commentary is off, do not read snapshots or run the event engine at all.
+	if not bool(_cfg.get("enabled", true)) or not _is_game_active():
 		if _was_active:
 			_engine.reset()
 			_was_active = false
+		_pa("phys.total", _t_all)
 		return
+	var now := Time.get_ticks_msec()
+	if now >= _next_bind_ms:
+		_next_bind_ms = now + 250
+		var _tb := Time.get_ticks_usec(); _bind_player_signals(); _pa("phys.bind_signals", _tb)
 	_was_active = true
-	var snap := _read_live_snapshot()
+	var _t := Time.get_ticks_usec(); var snap := _read_live_snapshot(); _pa("phys.read_snapshot", _t)
 	if not bool(snap.get("active", false)):
+		_pa("phys.total", _t_all)
 		return
 	_last_live_now = now
-	var allow := bool(_cfg.get("enabled", true)) and _can_show_hud_context()
-	_engine.observe(snap, now, allow)
+	_t = Time.get_ticks_usec(); var allow := _get_allow_cached(); _pa("phys.can_show_ctx", _t)
+	_t = Time.get_ticks_usec(); _engine.observe(snap, now, allow); _pa("phys.engine_observe", _t)
+	_pa("phys.total", _t_all)
 
 func _process(_delta: float) -> void:
 	if not _booted:
 		return
-	_connect_replay_hook()
-	_poll_bg_worker()
+	var _t_all := Time.get_ticks_usec()
+	_ensure_hud()
 	var now := Time.get_ticks_msec()
 	if now >= _next_settings_poll_ms:
 		_next_settings_poll_ms = now + 400
-		_ensure_settings_ui()
+		_refresh_ctx_refs(false)
+		var _ts := Time.get_ticks_usec(); _ensure_settings_ui(); _pa("proc.ensure_settings", _ts)
 		if not _ui.is_empty():
-			_update_settings_labels()
-	_ensure_hud()
-	_bind_player_signals()
+			var _tsv = _ctx_refs.get("setting")
+			if _tsv != null and is_instance_valid(_tsv) and bool(_tsv.get("visible")):
+				_ts = Time.get_ticks_usec(); _update_settings_labels(); _pa("proc.update_settings_labels", _ts)
 	if _panel_open:
-		_layout_report_panel()
+		var _tp := Time.get_ticks_usec(); _layout_report_panel(); _pa("proc.layout_report_panel", _tp)
+	var _t := Time.get_ticks_usec(); _poll_bg_worker(); _pa("proc.poll_bg", _t)
 	if _test_mode:
-		_update_touch_toggle()
+		_t = Time.get_ticks_usec(); _update_touch_toggle(); _pa("proc.touch_toggle", _t)
+		_pa("proc.total", _t_all)
 		return
 	if _engine == null:
+		_pa("proc.total", _t_all)
 		return
-	if _update_replay_mode():
-		_update_touch_toggle()
+	_t = Time.get_ticks_usec(); var _r := _update_replay_mode(); _pa("proc.update_replay_mode", _t)
+	if _r:
+		_t = Time.get_ticks_usec(); _update_touch_toggle(); _pa("proc.touch_toggle", _t)
+		_pa("proc.total", _t_all)
 		return
+	# ---- realtime path ----
 	_replay_hud_mode = false
-	var allow := bool(_cfg.get("enabled", true)) and _can_show_hud_context()
-	var cap: Dictionary = _engine.tick(Time.get_ticks_msec(), allow)
-	_apply_caption(cap)
-	_update_touch_toggle()
+	if not bool(_cfg.get("enabled", true)):
+		# Disabled fast path: no engine tick, no safe-area scan, no layout. Mobile touch toggle stays at 4 Hz.
+		if _hud_toggle != null and is_instance_valid(_hud_toggle) and (_hud_toggle.visible or _is_touch_ui_cached()):
+			_t = Time.get_ticks_usec(); _update_touch_toggle(); _pa("proc.touch_toggle", _t)
+		_pa("proc.total", _t_all)
+		return
+	if now >= _next_bind_ms:
+		_next_bind_ms = now + 250
+		_t = Time.get_ticks_usec(); _bind_player_signals(); _pa("proc.bind_signals", _t)
+	_t = Time.get_ticks_usec(); var allow := _get_allow_cached(); _pa("proc.can_show_ctx", _t)
+	var cap: Dictionary = {}
+	if (_hud_panel != null and _hud_panel.visible) or _engine.has_live_caption():
+		_t = Time.get_ticks_usec(); cap = _engine.tick(now, allow); _pa("proc.engine_tick", _t)
+	if not cap.is_empty() or (_hud_panel != null and _hud_panel.visible):
+		_t = Time.get_ticks_usec(); _apply_caption(cap); _pa("proc.apply_caption", _t)
+	if _is_touch_ui_cached() or (_hud_toggle != null and _hud_toggle.visible):
+		_t = Time.get_ticks_usec(); _update_touch_toggle(); _pa("proc.touch_toggle", _t)
+	_pa("proc.total", _t_all)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _booted or not (event is InputEventKey):
@@ -1115,6 +1303,12 @@ func _is_mobile_device() -> bool:
 		return bool(GameCanvs.call("is_mobile_app"))
 	return OS.get_name() in ["Android", "iOS"]
 
+func _is_touch_ui_cached() -> bool:
+	if not _touch_ui_valid:
+		_touch_ui_val = _is_touch_ui()
+		_touch_ui_valid = true
+	return _touch_ui_val
+
 func _is_touch_ui() -> bool:
 	if _is_mobile_device():
 		return true
@@ -1122,7 +1316,7 @@ func _is_touch_ui() -> bool:
 		return bool(DisplayServer.call("is_touchscreen_available"))
 	return false
 
-func _get_safe_insets(vp: Vector2) -> Dictionary:
+func _compute_safe_insets(vp: Vector2) -> Dictionary:
 	# Safe-area insets in logical canvas units. Only applied on mobile; desktop windowed uses 0 unless test override is set.
 	if not _safe_override.is_empty():
 		return {
@@ -1174,6 +1368,19 @@ func _get_safe_insets(vp: Vector2) -> Dictionary:
 		"source": "display_safe_area",
 	}
 
+func _get_safe_insets(vp: Vector2) -> Dictionary:
+	# v0.3.0: safe-area/cutout queries are cached (1s TTL or viewport change) outside test overrides.
+	if _test_mode or not _safe_override.is_empty():
+		return _compute_safe_insets(vp)
+	var now := Time.get_ticks_msec()
+	if now < _safe_cache_until and _safe_cache_vp == vp and not _safe_cache.is_empty():
+		return _safe_cache
+	var res := _compute_safe_insets(vp)
+	_safe_cache = res
+	_safe_cache_vp = vp
+	_safe_cache_until = now + 1000
+	return res
+
 func _push_unique_rect(arr: Array, r: Rect2) -> void:
 	if r.size.x < 12.0 or r.size.y < 12.0:
 		return
@@ -1213,6 +1420,15 @@ func _collect_occupied(vp: Vector2) -> Array:
 				var r2: Rect2 = (ch2 as Control).get_global_rect()
 				if r2.size.x >= 20.0 and r2.size.y >= 20.0 and r2.size.x < vp.x * 0.9 and r2.size.y < vp.y * 0.9:
 					_push_unique_rect(rects, r2)
+	return rects
+
+func _get_occupied_cached(vp: Vector2, force: bool = false) -> Array:
+	if not force and not _test_mode and _occ_cache_until > Time.get_ticks_msec() and _occ_cache_vp == vp and not _occ_cache_rects.is_empty():
+		return _occ_cache_rects
+	var rects := _collect_occupied(vp)
+	_occ_cache_rects = rects
+	_occ_cache_vp = vp
+	_occ_cache_until = Time.get_ticks_msec() + 180
 	return rects
 
 func _allowed_top_for_span(xl: float, xr: float, top_base: float, bottom: float, occupied: Array, pad: float = 6.0) -> float:
@@ -1396,17 +1612,26 @@ func _refresh_touch_toggle_text() -> void:
 	if is_instance_valid(_hud_toggle):
 		_hud_toggle.text = "解说\n开" if bool(_cfg.get("enabled", true)) else "解说\n关"
 
-func _update_touch_toggle() -> void:
+func _update_touch_toggle(force: bool = false) -> void:
 	if not is_instance_valid(_hud_toggle) or not is_instance_valid(_hud_root):
 		return
-	var show_touch := _is_touch_ui()
-	var ctx_ok := true if _test_mode else ((not _panel_open) and (_can_show_hud_context() or _can_show_replay_hud_context()))
-	if not show_touch or not ctx_ok or not _booted:
-		_hud_toggle.visible = false
+	if not _is_touch_ui_cached():
+		if _hud_toggle.visible:
+			_hud_toggle.visible = false
+		_hud_toggle_rect = Rect2()
+		return
+	var now := Time.get_ticks_msec()
+	if not force and not _test_mode and now < _next_touch_toggle_ms:
+		return
+	_next_touch_toggle_ms = now + 250
+	var ctx_ok := true if _test_mode else ((not _panel_open) and (_get_context_cached() or _can_show_replay_hud_context()))
+	if not ctx_ok or not _booted:
+		if _hud_toggle.visible:
+			_hud_toggle.visible = false
 		return
 	var vp := get_viewport().get_visible_rect().size
 	var insets := _get_safe_insets(vp)
-	var occupied := _collect_occupied(vp)
+	var occupied := _get_occupied_cached(vp)
 	var w := 58.0
 	var h := 48.0
 	var safe_l := float(insets.get("left", 0.0)) + 6.0
@@ -1470,24 +1695,41 @@ func _apply_caption(cap: Dictionary) -> void:
 	if not is_instance_valid(_hud_root) or not is_instance_valid(_hud_panel) or not is_instance_valid(_hud_label):
 		return
 	if cap.is_empty():
+		_applied_sig = ""
+		_applied_vp = Vector2.ZERO
 		if _hud_panel.visible:
 			_hud_panel.visible = false
+			_update_touch_toggle(true)
 		_last_seq = -1
 		_last_layout_key = ""
 		return
 	var text := str(cap.get("text", ""))
 	var seq := int(cap.get("seq", 0))
-	var vp := get_viewport().get_visible_rect().size
-	var gy := _ground_canvas_y()
 	var tone := str(cap.get("tone", ""))
+	var event_id := str(cap.get("event_id", ""))
+	var sig := "%s|%d|%s|%s|%s" % [("R" if _replay_hud_mode else "L"), seq, text, tone, event_id]
+	var vp := get_viewport().get_visible_rect().size
+	# Event-driven: same visible caption + same viewport = no key build, no ground/safe/wrap work at all.
+	if sig == _applied_sig and vp == _applied_vp and _hud_panel.visible:
+		return
+	var _ta := Time.get_ticks_usec()
+	_applied_sig = sig
+	_applied_vp = vp
 	var insets_key := _get_safe_insets(vp)
 	var safe_key := "%s|%.1f|%.1f|%.1f|%.1f" % [str(insets_key.get("source", "")), float(insets_key.get("left", 0.0)), float(insets_key.get("right", 0.0)), float(insets_key.get("top", 0.0)), float(insets_key.get("bottom", 0.0))]
-	var key := "%s|%d|%s|%s|%.1f|%.1f|%.1f|%.2f|%.1f|%.1f|%.1f|%s|%s|%s" % [("R" if _replay_hud_mode else "L"), seq, text, tone, vp.x, vp.y, gy, float(_cfg.get("font_size", 20.0)), float(_cfg.get("opacity", 0.30)), float(_cfg.get("offset_y", 0.0)), float(_cfg.get("duration_scale", 1.0)), str(cap.get("event_id", "")), str(_is_mobile_device()), safe_key]
+	# Ground/camera movement is intentionally NOT in the layout key: captions are laid out once when they appear
+	# (or when text/style/viewport/safe-area/replay-mode changes), never re-wrapped/re-measured every frame.
+	var key := "%s|%d|%s|%s|%.1f|%.1f|%.2f|%.1f|%.1f|%.1f|%s|%s|%s" % [("R" if _replay_hud_mode else "L"), seq, text, tone, vp.x, vp.y, float(_cfg.get("font_size", 20.0)), float(_cfg.get("opacity", 0.30)), float(_cfg.get("offset_y", 0.0)), float(_cfg.get("duration_scale", 1.0)), event_id, str(_is_mobile_device()), safe_key]
 	if key == _last_layout_key and _hud_panel.visible:
+		_pa("caption.key_build", _ta)
 		return
 	_last_layout_key = key
+	_pa("caption.key_build", _ta)
+	var _tl := Time.get_ticks_usec()
+	var gy := _ground_canvas_y()
 	_layout_caption(text, seq, tone, vp, gy)
-	_update_touch_toggle()
+	_pa("caption.layout", _tl)
+	_update_touch_toggle(true)
 
 func _is_ascii_word_char(c: int) -> bool:
 	return (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 58 or c == 46 or c == 47 or c == 37 or c == 43 or c == 45 or c == 35 or c == 64
@@ -1499,7 +1741,28 @@ func _is_forbidden_line_end(ch: String) -> bool:
 	return ch in ["（", "《", "「", "『", "【", "“", "‘", "(", "[", "{"]
 
 func _text_width(fnt: Font, s: String, fs: int) -> float:
-	return fnt.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var key := "%d|%d|%s" % [fnt.get_instance_id(), fs, s]
+	var hit = _width_cache.get(key)
+	if hit != null:
+		return float(hit)
+	var w := fnt.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if _width_cache.size() >= 2048:
+		_width_cache.clear()
+	_width_cache[key] = w
+	return w
+
+func _wrap_measure_cached(text: String, fnt: Font, fs: int, wrap_w: float) -> Array:
+	var key := "%d|%d|%.2f|%s" % [fnt.get_instance_id(), fs, wrap_w, text]
+	var hit = _wrap_cache.get(key)
+	if hit != null:
+		return hit
+	var ls := _wrap_caption_lines(text, fnt, fs, wrap_w)
+	var mz := _measure_wrapped_lines(fnt, ls, fs)
+	var res: Array = [ls, mz]
+	if _wrap_cache.size() >= 192:
+		_wrap_cache.clear()
+	_wrap_cache[key] = res
+	return res
 
 func _wrap_caption_lines(text: String, fnt: Font, fs: int, max_w: float) -> Array:
 	# Manual CJK-friendly wrapping: keep scores/ASCII words intact, never start a line with closing punctuation,
@@ -1592,8 +1855,8 @@ func _layout_caption(text: String, seq: int, tone: String, vp: Vector2, gy: floa
 	var mobile := _is_mobile_device()
 	var insets := _get_safe_insets(vp)
 	var top_base := maxf(ground_y + 5.0, float(insets.get("top", 0.0)) + 4.0)
-	var occupied := _collect_occupied(vp)
-	var gap := _bottom_center_gap(vp, occupied, insets)
+	var _toc := Time.get_ticks_usec(); var occupied := _get_occupied_cached(vp, true); _pa("layout.collect_occupied", _toc)
+	var _tgap := Time.get_ticks_usec(); var gap := _bottom_center_gap(vp, occupied, insets); _pa("layout.center_gap", _tgap)
 	var x_left: float = float(gap.get("left", 0.0))
 	var x_right: float = float(gap.get("right", 0.0))
 	var center_x: float = float(gap.get("center_x", vp.x * 0.5))
@@ -1649,9 +1912,11 @@ func _layout_caption(text: String, seq: int, tone: String, vp: Vector2, gy: floa
 	var vpad_total := pad_y * 2.0
 	var ok := false
 	var min_fs := 11
+	var _tlw := Time.get_ticks_usec()
 	for fs in range(base_fs, min_fs - 1, -1):
-		var ls := _wrap_caption_lines(text, fnt, fs, wrap_w)
-		var mz := _measure_wrapped_lines(fnt, ls, fs)
+		var _wm := _wrap_measure_cached(text, fnt, fs, wrap_w)
+		var ls: Array = _wm[0]
+		var mz: Vector2 = _wm[1]
 		if mz.y + vpad_total <= max_h:
 			chosen_fs = fs
 			chosen_lines = ls
@@ -1667,8 +1932,9 @@ func _layout_caption(text: String, seq: int, tone: String, vp: Vector2, gy: floa
 			chars -= 1
 			var t_to_try := text.substr(0, chars) + "…"
 			for fs in range(base_fs, min_fs - 1, -1):
-				var ls2 := _wrap_caption_lines(t_to_try, fnt, fs, wrap_w)
-				var mz2 := _measure_wrapped_lines(fnt, ls2, fs)
+				var _wm2 := _wrap_measure_cached(t_to_try, fnt, fs, wrap_w)
+				var ls2: Array = _wm2[0]
+				var mz2: Vector2 = _wm2[1]
 				if mz2.y + vpad_total <= max_h:
 					chosen_fs = fs
 					chosen_lines = ls2
@@ -1684,6 +1950,7 @@ func _layout_caption(text: String, seq: int, tone: String, vp: Vector2, gy: floa
 		chosen_height = minf(mz3.y, maxf(1.0, max_h - vpad_total))
 		chosen_w = minf(maxf(mz3.x, 40.0), wrap_w)
 		chosen_text = text
+	_pa("layout.wrap_measure", _tlw)
 	var panel_w: float = clampf(chosen_w + hpad_total + 4.0, minf(width, 150.0), width)
 	# Multi-line captions use the full measured gap width; single-line captions shrink to the text width.
 	if chosen_lines.size() > 1:
