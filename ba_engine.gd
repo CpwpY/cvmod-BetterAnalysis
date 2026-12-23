@@ -79,6 +79,8 @@ var _pending_fall_in: bool = true
 
 # ---- Offline capture (replay/report) extension; inert during normal realtime play.
 var offline_capture: bool = false
+var prof_on := false
+var prof: Dictionary = {}
 var offline_frame: int = 0
 var offline_pkt_idx: int = 0
 var offline_rally_id: int = 0
@@ -90,7 +92,20 @@ var offline_rally_touch_start: int = 0
 var _offline_last_main_record: Dictionary = {}
 var _offline_last_rally_id: int = 0
 
+func _pa(k: String, t0: int) -> void:
+	if not prof_on:
+		return
+	var d := Time.get_ticks_usec() - t0
+	var e = prof.get(k)
+	if e == null:
+		prof[k] = {"n": 1, "sum": d, "max": d}
+	else:
+		e["n"] = int(e["n"]) + 1
+		e["sum"] = int(e["sum"]) + d
+		if d > int(e["max"]): e["max"] = d
+
 func _init(t: Dictionary, s: Dictionary, g: Dictionary) -> void:
+	prof_on = OS.get_environment("BA_PROFILE") == "1"
 	T = t
 	SAFE = s
 	GENERIC = g
@@ -629,7 +644,15 @@ func _try_show(cap: Dictionary, now: int, is_main: bool) -> bool:
 	# P3 only when screen is empty (handled above)
 	return false
 
+func has_live_caption() -> bool:
+	return not _current.is_empty() or not _pending.is_empty()
+
+func _on_roster_cfg_changed() -> void:
+	# E20 baseline is kept current every frame in _update_prev, so toggling E20 on mid-match detects the next change.
+	pass
+
 func tick(now_ms: int, allow_display: bool) -> Dictionary:
+	var _tt := Time.get_ticks_usec()
 	_now = now_ms
 	if not allow_display:
 		_current = {}
@@ -651,8 +674,10 @@ func tick(now_ms: int, allow_display: bool) -> Dictionary:
 		if not cap2.is_empty():
 			_show_now(cap2, now_ms)
 	if _current.is_empty() or now_ms >= int(_current.get("until", 0)):
+		_pa("tick", _tt)
 		return {}
-	return _current.duplicate(true)
+	_pa("tick", _tt)
+	return _current
 
 func _prime_from(snap: Dictionary) -> void:
 	_primed = true
@@ -705,21 +730,30 @@ func _prev_teams_copy() -> Dictionary:
 
 func _update_prev(snap: Dictionary) -> void:
 	var teams: Dictionary = snap.get("teams", {})
+	var roster_on := true
+	var pl: Dictionary = snap.get("players", {})
 	for tid in [1, 2]:
 		var tm = teams.get(tid, teams.get(str(tid), {}))
-		_prev_teams[tid] = {"score": int(tm.get("score", 0)) if tm is Dictionary else 0, "total": int(tm.get("total", 0)) if tm is Dictionary else 0}
-		# roster signatures
-		var tp = snap.get("players", {}).get(tid, snap.get("players", {}).get(str(tid), {}))
-		if tp is Dictionary:
-			for slot in tp:
-				var info = tp[slot]
-				if info is Dictionary:
-					_prev_roster[_key(tid, int(slot))] = "%d|%s|%s" % [int(info.get("state", 0)), str(info.get("name", "")), str(info.get("hero", ""))]
+		var dst = _prev_teams.get(tid)
+		if dst == null:
+			dst = {"score": 0, "total": 0}
+			_prev_teams[tid] = dst
+		dst["score"] = int(tm.get("score", 0)) if tm is Dictionary else 0
+		dst["total"] = int(tm.get("total", 0)) if tm is Dictionary else 0
+		# Roster signatures are only needed when E20 (roster-change commentary) is enabled (default off).
+		if roster_on:
+			var tp = pl.get(tid, pl.get(str(tid), {}))
+			if tp is Dictionary:
+				for slot in tp:
+					var info = tp[slot]
+					if info is Dictionary:
+						_prev_roster[_key(tid, int(slot))] = "%d|%s|%s" % [int(info.get("state", 0)), str(info.get("name", "")), str(info.get("hero", ""))]
 	var b: Dictionary = snap.get("ball", {})
 	_prev_falled = bool(b.get("is_falled", false))
 	_prev_atker_key = _ball_key(b.get("atker", []))
 
 func _accumulate_counters(snap: Dictionary) -> void:
+	# Hot path: update counter baselines in place (no per-slot per-frame Dictionary allocations).
 	var players: Dictionary = snap.get("players", {})
 	for tid in [1, 2]:
 		var tp = players.get(tid, players.get(str(tid), {}))
@@ -731,24 +765,33 @@ func _accumulate_counters(snap: Dictionary) -> void:
 			if not (info is Dictionary):
 				continue
 			var k := _key(tid, s)
-			var cur := {"ace": int(info.get("ace", 0)), "shoot": int(info.get("shoot", 0)), "block": int(info.get("block", 0))}
-			if not _prev_counters.has(k):
-				_prev_counters[k] = cur
+			var ca := int(info.get("ace", 0)); var cs := int(info.get("shoot", 0)); var cb := int(info.get("block", 0))
+			var old = _prev_counters.get(k)
+			if old == null:
+				_prev_counters[k] = {"ace": ca, "shoot": cs, "block": cb}
 				continue
-			var old: Dictionary = _prev_counters[k]
 			var actor: Dictionary = {}
-			for cat in ["ace", "shoot", "block"]:
-				var d := int(cur[cat]) - int(old.get(cat, 0))
-				if d > 0:
-					if actor.is_empty():
-						actor = _make_actor(tid, s, info)
-					_pending_inc[tid][cat] = int(_pending_inc[tid][cat]) + d
-					for _i in range(d):
-						_pending_attr[tid][cat].append(actor.duplicate(true))
-				elif d < 0:
-					# counters reset (new match/object) -> baseline only
-					pass
-			_prev_counters[k] = cur
+			var da := ca - int(old["ace"])
+			if da > 0:
+				actor = _make_actor(tid, s, info)
+				_pending_inc[tid]["ace"] = int(_pending_inc[tid]["ace"]) + da
+				for _i in range(da):
+					_pending_attr[tid]["ace"].append(actor.duplicate(true))
+			var ds := cs - int(old["shoot"])
+			if ds > 0:
+				if actor.is_empty():
+					actor = _make_actor(tid, s, info)
+				_pending_inc[tid]["shoot"] = int(_pending_inc[tid]["shoot"]) + ds
+				for _i in range(ds):
+					_pending_attr[tid]["shoot"].append(actor.duplicate(true))
+			var db := cb - int(old["block"])
+			if db > 0:
+				if actor.is_empty():
+					actor = _make_actor(tid, s, info)
+				_pending_inc[tid]["block"] = int(_pending_inc[tid]["block"]) + db
+				for _i in range(db):
+					_pending_attr[tid]["block"].append(actor.duplicate(true))
+			old["ace"] = ca; old["shoot"] = cs; old["block"] = cb
 
 func _zone_from_x(x: float) -> String:
 	var ax := absf(x)
@@ -937,6 +980,8 @@ func _ingest_ball(snap: Dictionary, now: int, emit: bool) -> void:
 
 func _roster_events(snap: Dictionary) -> Array:
 	var events: Array = []
+	if not get_cfg_bool("show_roster_change", false):
+		return events
 	var players: Dictionary = snap.get("players", {})
 	for tid in [1, 2]:
 		var tp = players.get(tid, players.get(str(tid), {}))
@@ -1228,6 +1273,14 @@ func perfect_block_event(team: int, slot: int, success: bool, now_ms: int, allow
 	return peek(now_ms)
 
 func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
+	if prof_on:
+		var _tw := Time.get_ticks_usec()
+		var _r := _observe_impl(snap, now_ms, allow_display)
+		_pa("obs.total", _tw)
+		return _r
+	return _observe_impl(snap, now_ms, allow_display)
+
+func _observe_impl(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 	_now = now_ms
 	if not bool(snap.get("active", false)):
 		if _primed:
@@ -1239,7 +1292,7 @@ func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 	if not _primed:
 		_prime_from(snap)
 		return {}
-	_build_registry(snap)
+	var _t1 := Time.get_ticks_usec(); _build_registry(snap); _pa("obs.build_registry", _t1)
 	var teams: Dictionary = snap.get("teams", {})
 	var cur_t1 = teams.get(1, teams.get("1", {}))
 	var cur_t2 = teams.get(2, teams.get("2", {}))
@@ -1257,10 +1310,10 @@ func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 			_pending_fall_in = bool(b.get("is_in", true))
 		_prev_falled = falled
 	# counter diffs & roster diffs before updating prev
-	_accumulate_counters(snap)
-	var roster_events := _roster_events(snap)
+	_t1 = Time.get_ticks_usec(); _accumulate_counters(snap); _pa("obs.accumulate_counters", _t1)
+	_t1 = Time.get_ticks_usec(); var roster_events: Array = _roster_events(snap) if get_cfg_bool("show_roster_change", false) else []; _pa("obs.roster_events", _t1)
 	# ball / touches
-	_ingest_ball(snap, now_ms, allow_display)
+	_t1 = Time.get_ticks_usec(); _ingest_ball(snap, now_ms, allow_display); _pa("obs.ingest_ball", _t1)
 	# set end detection
 	var prev_t1_total := int(_prev_teams.get(1, {}).get("total", 0))
 	var prev_t2_total := int(_prev_teams.get(2, {}).get("total", 0))
@@ -1330,7 +1383,7 @@ func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 			# even if E18 filtered, try best point event? set end always E18 P0 allowed
 			pass
 		_after_set_end()
-		_update_prev(snap)
+		var _tup := Time.get_ticks_usec(); _update_prev(snap); _pa("obs.update_prev", _tup)
 		_prev_atker_key = _ball_key(b.get("atker", []))
 		if offline_capture:
 			return {}
@@ -1342,14 +1395,14 @@ func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 		var win_team := 1 if s1 > prev_s1 else 2
 		# process one point at a time; if multiple delta, just once (rare)
 		_handle_point(win_team, snap, now_ms, allow_display)
-		_update_prev(snap)
+		var _tup2 := Time.get_ticks_usec(); _update_prev(snap); _pa("obs.update_prev", _tup2)
 		_prev_atker_key = _ball_key(b.get("atker", []))
 		# roster events after point? emit now if enabled
 		_emit_roster(roster_events, now_ms, allow_display)
 		return tick(now_ms, allow_display)
 	# roster events only frame
 	_emit_roster(roster_events, now_ms, allow_display)
-	_update_prev(snap)
+	var _tup3 := Time.get_ticks_usec(); _update_prev(snap); _pa("obs.update_prev", _tup3)
 	_prev_atker_key = _ball_key(b.get("atker", []))
 	return tick(now_ms, allow_display)
 
