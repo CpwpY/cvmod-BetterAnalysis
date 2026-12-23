@@ -4,7 +4,7 @@ extends Node
 ## v0.1.0 P0：实时局面解说字幕 HUD + 设置保持。P2 BYOK/TTS 仅预留、默认关闭。
 
 const TAG := "[BetterAnalysis]"
-const VERSION := "0.3.0"
+const VERSION := "0.3.1"
 const CONFIG_PATH := "user://BetterAnalysis.json"
 const REPORT_DIR := "user://BetterAnalysis/reports"
 const SETTINGS_PAGE := "显示"
@@ -101,6 +101,7 @@ var _width_cache: Dictionary = {}
 var _touch_ui_val := false
 var _touch_ui_valid := false
 var _gamecanvs_signals_connected := false
+var _idle_timer: Timer = null
 var _game_has_typing_left := false
 var _typing_windows: Array = []
 var _typing_windows_ms := -100000
@@ -183,6 +184,7 @@ func get_perf_state() -> Dictionary:
 
 func _invalidate_hot_caches(clear_measure: bool = false) -> void:
 	_allow_token = -1
+	_context_token = -1
 	_applied_sig = ""
 	_last_layout_key = ""
 	_safe_cache_until = 0
@@ -198,7 +200,7 @@ func _refresh_ctx_refs(force: bool = true) -> void:
 	if not force and not _ctx_refs.is_empty() and tok == _ctx_refs_token:
 		return
 	_ctx_refs_token = tok
-	if not is_instance_valid(GameCanvs):
+	if not _booted or not is_inside_tree() or not is_instance_valid(GameCanvs):
 		_ctx_refs = {}
 		return
 	_ctx_refs = {
@@ -220,10 +222,22 @@ func _refresh_ctx_refs(force: bool = true) -> void:
 	_ctx_refs["tutorial_nodes"] = tut
 
 func _on_gamecanvs_child_changed(_node: Node) -> void:
+	if not _booted or not is_inside_tree():
+		return
 	_refresh_ctx_refs(true)
 	_occ_cache_until = 0
 	_touch_ui_val = false
 	_touch_ui_valid = false
+
+func _exit_tree() -> void:
+	if _gamecanvs_signals_connected and is_instance_valid(GameCanvs):
+		if GameCanvs.child_entered_tree.is_connected(_on_gamecanvs_child_changed):
+			GameCanvs.child_entered_tree.disconnect(_on_gamecanvs_child_changed)
+		if GameCanvs.child_exiting_tree.is_connected(_on_gamecanvs_child_changed):
+			GameCanvs.child_exiting_tree.disconnect(_on_gamecanvs_child_changed)
+	_gamecanvs_signals_connected = false
+	if _idle_timer != null and is_instance_valid(_idle_timer):
+		_idle_timer.stop()
 
 func _connect_gamecanvs_signals() -> void:
 	if _gamecanvs_signals_connected or not is_instance_valid(GameCanvs):
@@ -249,6 +263,85 @@ func _get_context_cached() -> bool:
 	_context_token = tok
 	_context_cached = _can_show_hud_context()
 	return _context_cached
+
+func _setting_visible() -> bool:
+	if not is_instance_valid(GameCanvs):
+		return false
+	var st = GameCanvs.get("setting")
+	return st != null and is_instance_valid(st) and bool(st.get("visible"))
+
+func _replay_playing() -> bool:
+	var rp = _ctx_refs.get("replay_player")
+	if rp == null or not is_instance_valid(rp):
+		rp = get_node_or_null("/root/ReplayPlayer")
+	return rp != null and bool(rp.get("is_playing"))
+
+func _idle_work_pending() -> bool:
+	if _panel_open or _bg_thread != null or not _bg_pending.is_empty():
+		return true
+	if _setting_visible() or _replay_playing():
+		return true
+	if _replay_active_path != "" and not _replay_report_saved:
+		return true
+	return false
+
+func _get_idle_timer() -> Timer:
+	if _idle_timer != null and is_instance_valid(_idle_timer):
+		return _idle_timer
+	_idle_timer = Timer.new()
+	_idle_timer.name = "BetterAnalysisIdleWatch"
+	_idle_timer.wait_time = 1.0
+	_idle_timer.one_shot = false
+	_idle_timer.autostart = false
+	_idle_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_idle_timer.timeout.connect(_on_idle_timer_timeout)
+	add_child(_idle_timer)
+	return _idle_timer
+
+func _ensure_runtime_processing() -> void:
+	if not _booted:
+		return
+	if _idle_timer != null and is_instance_valid(_idle_timer) and not _idle_timer.is_stopped():
+		_idle_timer.stop()
+	if not is_processing():
+		set_process(true)
+	if not is_physics_processing():
+		set_physics_process(true)
+
+func _maybe_stop_idle_processing() -> void:
+	# v0.3.1: when realtime commentary is OFF and there is nothing to service (no settings page/panel/replay/background work),
+	# stop _process and _physics_process entirely. Only a 1 Hz watchdog Timer remains to wake us for settings/replay.
+	if not _booted or _test_mode:
+		return
+	if bool(_cfg.get("enabled", true)):
+		return
+	if _idle_work_pending():
+		return
+	_ensure_hud()
+	if is_processing():
+		set_process(false)
+	if is_physics_processing():
+		set_physics_process(false)
+	var tm := _get_idle_timer()
+	if tm.is_stopped():
+		tm.start(1.0)
+
+func _on_idle_timer_timeout() -> void:
+	var _ti := Time.get_ticks_usec()
+	if not _booted or _test_mode or bool(_cfg.get("enabled", true)):
+		if _idle_timer != null and is_instance_valid(_idle_timer):
+			_idle_timer.stop()
+		_pa("idle.watchdog", _ti)
+		return
+	if _idle_work_pending():
+		_ensure_runtime_processing()
+		_pa("idle.watchdog", _ti)
+		return
+	# Still idle: just keep the small touch re-enable button current at 1 Hz (no HUD panel / no engine / no layout).
+	_ensure_hud()
+	if _hud_toggle != null and is_instance_valid(_hud_toggle):
+		_update_touch_toggle(true)
+	_pa("idle.watchdog", _ti)
 
 # ============================ Lifecycle ============================
 func apply(mod_root: String) -> void:
@@ -282,6 +375,10 @@ func reset() -> void:
 		if GameCanvs.child_exiting_tree.is_connected(_on_gamecanvs_child_changed):
 			GameCanvs.child_exiting_tree.disconnect(_on_gamecanvs_child_changed)
 	_gamecanvs_signals_connected = false
+	if _idle_timer != null and is_instance_valid(_idle_timer):
+		_idle_timer.stop()
+		_idle_timer.queue_free()
+	_idle_timer = null
 	_free_hud()
 	_free_settings_ui()
 	_free_report_panel()
@@ -447,18 +544,29 @@ func _set_cfg_value(key: String, value: Variant) -> void:
 	_replay_cues_dirty = true
 	_save_config()
 	_refresh_touch_toggle_text()
-	if not bool(_cfg.get("enabled", true)):
-		_apply_caption({})
-	if _panel_open and _report_current.is_empty() == false:
-		_refresh_panel_report_text()
-	_invalidate_hot_caches(key in ["font_size", "opacity", "offset_y", "duration_scale"])
 	if key == "show_roster_change" and _engine != null:
 		_engine.call("_on_roster_cfg_changed")
-	if key == "enabled" and _engine != null and not bool(_cfg.get("enabled", true)):
-		_engine.reset()
-		_was_active = false
+	_invalidate_hot_caches(key in ["font_size", "opacity", "offset_y", "duration_scale"])
+	if key == "enabled":
+		if bool(_cfg.get("enabled", true)):
+			_ensure_runtime_processing()
+			_bind_player_signals()
+			_refresh_touch_toggle_text()
+			_invalidate_hot_caches(true)
+		else:
+			if _engine != null:
+				_engine.reset()
+			_was_active = false
+			_unbind_player_signals()
+			_apply_caption({})
+			_update_touch_toggle(true)
+			_maybe_stop_idle_processing()
+	elif not bool(_cfg.get("enabled", true)):
+		_apply_caption({})
+		_maybe_stop_idle_processing()
+	if _panel_open and _report_current.is_empty() == false:
+		_refresh_panel_report_text()
 
-# ============================ Live tap ============================
 func _is_game_active() -> bool:
 	if not is_instance_valid(Game) or not is_instance_valid(GameCanvs):
 		return false
@@ -483,7 +591,7 @@ func _is_typing_fast() -> bool:
 		return true
 	var now := Time.get_ticks_msec()
 	if now >= _typing_windows_ms:
-		_typing_windows_ms = now + 250
+		_typing_windows_ms = now + 1000
 		_typing_windows = tree.root.find_children("*", "Window", true, false)
 	for w in _typing_windows:
 		if w == null or not is_instance_valid(w) or not w is Window:
@@ -668,9 +776,11 @@ func _process(_delta: float) -> void:
 	# ---- realtime path ----
 	_replay_hud_mode = false
 	if not bool(_cfg.get("enabled", true)):
-		# Disabled fast path: no engine tick, no safe-area scan, no layout. Mobile touch toggle stays at 4 Hz.
+		# v0.3.1 disabled fast path: _process is only transiently awake (settings page/panel/replay/bg/first frame).
+		# Keep the re-enable button current, then stop _process/_physics_process entirely unless real work remains.
 		if _hud_toggle != null and is_instance_valid(_hud_toggle) and (_hud_toggle.visible or _is_touch_ui_cached()):
 			_t = Time.get_ticks_usec(); _update_touch_toggle(); _pa("proc.touch_toggle", _t)
+		_maybe_stop_idle_processing()
 		_pa("proc.total", _t_all)
 		return
 	if now >= _next_bind_ms:
@@ -746,11 +856,12 @@ func _disconnect_replay_hook() -> void:
 func _on_replay_started(path: String) -> void:
 	if not _booted or _test_mode:
 		return
+	_ensure_runtime_processing()
 	_start_live_replay_analysis(path)
 
 func _on_replay_finished(_path: String) -> void:
-	# Actual HUD clearing and auto-save happen in _process polling, which also covers native/BR paths.
-	pass
+	# Actual HUD clearing and auto-save happen in _process (wake it even if realtime commentary is off / idle-stopped).
+	_ensure_runtime_processing()
 
 func _is_live_task_pending(path: String) -> bool:
 	if not _bg_task.is_empty() and str(_bg_task.get("kind", "")) == "live" and str(_bg_task.get("path", "")) == path:
@@ -1428,7 +1539,7 @@ func _get_occupied_cached(vp: Vector2, force: bool = false) -> Array:
 	var rects := _collect_occupied(vp)
 	_occ_cache_rects = rects
 	_occ_cache_vp = vp
-	_occ_cache_until = Time.get_ticks_msec() + 180
+	_occ_cache_until = Time.get_ticks_msec() + 1000
 	return rects
 
 func _allowed_top_for_span(xl: float, xr: float, top_base: float, bottom: float, occupied: Array, pad: float = 6.0) -> float:
@@ -2291,9 +2402,12 @@ func _reset_defaults() -> void:
 	_replay_cues_dirty = true
 	_save_config()
 	_refresh_settings_ui()
-	_last_layout_key = ""
+	_ensure_runtime_processing()
+	_bind_player_signals()
+	_invalidate_hot_caches(true)
 	if _engine != null:
 		_engine.reset()
+	_was_active = false
 	_apply_caption({})
 	if _panel_open:
 		_refresh_panel_report_text()
@@ -2528,6 +2642,7 @@ func _layout_report_panel() -> void:
 func _open_report_panel() -> void:
 	if not _booted:
 		return
+	_ensure_runtime_processing()
 	_ensure_report_panel()
 	if _panel_layer == null:
 		return
@@ -2564,6 +2679,8 @@ func _close_report_panel() -> void:
 	_panel_history_text = ""
 	_panel_awaiting_live = false
 	_panel_selected_path = ""
+	if not bool(_cfg.get("enabled", true)) and not _test_mode:
+		_maybe_stop_idle_processing()
 	print(TAG, " report panel closed")
 
 func _populate_panel_sources() -> void:
