@@ -77,6 +77,19 @@ var _pending_attr: Dictionary = {1: {"ace": [], "shoot": [], "block": []}, 2: {"
 var _pending_landing: String = ""
 var _pending_fall_in: bool = true
 
+# ---- Offline capture (replay/report) extension; inert during normal realtime play.
+var offline_capture: bool = false
+var offline_frame: int = 0
+var offline_pkt_idx: int = 0
+var offline_rally_id: int = 0
+var offline_records: Array = []
+var offline_touch_events: Array = []
+var offline_points: Array = []
+var offline_set_ends: Array = []
+var offline_rally_touch_start: int = 0
+var _offline_last_main_record: Dictionary = {}
+var _offline_last_rally_id: int = 0
+
 func _init(t: Dictionary, s: Dictionary, g: Dictionary) -> void:
 	T = t
 	SAFE = s
@@ -138,6 +151,16 @@ func reset() -> void:
 	_pending_landing = ""
 	_pending_fall_in = true
 	_last_snap = {}
+	offline_frame = 0
+	offline_pkt_idx = 0
+	offline_rally_id = 0
+	offline_records = []
+	offline_touch_events = []
+	offline_points = []
+	offline_set_ends = []
+	offline_rally_touch_start = 0
+	_offline_last_main_record = {}
+	_offline_last_rally_id = 0
 
 func _clear_rally(clear_touches: bool = true) -> void:
 	if clear_touches:
@@ -359,6 +382,12 @@ func _slot_value(name: String, ctx: Dictionary, actors: Dictionary, stats: Dicti
 			return true
 	for k in PERSON_KEYS:
 		if name == k:
+			var resolved_map = ctx.get("resolved_actors", {})
+			if resolved_map is Dictionary and resolved_map.has(k):
+				if str(resolved_map[k]) == "":
+					return false
+				slots[name] = str(resolved_map[k])
+				return true
 			if not actors.has(k):
 				return false
 			var res := _resolve_actor(actors[k], ctx)
@@ -469,6 +498,67 @@ func _render_event(event_id: String, ctx: Dictionary, tone: String) -> String:
 		if g != "":
 			return g
 	return ""
+
+func render_event_offline(event_id: String, ctx: Dictionary, tone: String, variant_index: int = 0) -> String:
+	# Pure deterministic renderer for replay cues: no rotation/accumulator state; ctx may carry resolved_actors.
+	if event_id == "GEN":
+		return _render_template(str(GENERIC.get(tone, "")), ctx)
+	var arr: Array = T.get(tone, {}).get(event_id, [])
+	var n := arr.size()
+	if n > 0:
+		var start := posmod(variant_index, n)
+		for i in range(n):
+			var idx := (start + i) % n
+			var v := str(arr[idx])
+			if event_id == "E09" and not bool(ctx.get("out_confirmed", false)):
+				if v.find("出界") >= 0 or v.find("界外") >= 0:
+					continue
+			var text := _render_template(v, ctx)
+			if text != "":
+				return text
+	if SAFE.has(tone) and SAFE[tone].has(event_id):
+		var safe_text := _render_template(str(SAFE[tone][event_id]), ctx)
+		if safe_text != "":
+			return safe_text
+	if POINT_EVENTS.has(event_id):
+		return _render_template(str(GENERIC.get(tone, "")), ctx)
+	return ""
+
+func duration_ms_for(event_id: String) -> int:
+	return _dur_for(event_id)
+
+func _compact_ctx(ctx: Dictionary) -> Dictionary:
+	var c: Dictionary = ctx.duplicate(false)
+	c.erase("snap")
+	var actors = ctx.get("actors", {})
+	var resolved := {}
+	if actors is Dictionary:
+		for k in actors:
+			var res := _resolve_actor(actors[k], ctx)
+			resolved[str(k)] = str(res.get("text", "")) if bool(res.get("ok", false)) else ""
+	c["resolved_actors"] = resolved
+	c.erase("actors")
+	return c
+
+func _record_offline(kind: String, event_id: String, ctx: Dictionary, prio: int, tone: String, text: String, now: int, duration_ms: int) -> Dictionary:
+	var rec := {
+		"kind": kind, "event_id": event_id, "priority": prio, "tone": tone, "text": text,
+		"duration_ms": duration_ms, "frame": offline_frame, "rally_id": offline_rally_id,
+		"pkt_idx": offline_pkt_idx,
+		"seq": offline_records.size(), "team": int(ctx.get("main_team", 0)),
+		"score": str(ctx.get("比分", "")), "sets": str(ctx.get("局分", "")),
+		"ctx": _compact_ctx(ctx),
+	}
+	offline_records.append(rec)
+	if kind == "main":
+		_offline_last_main_record = rec
+	return rec
+
+func _deliver_event(kind: String, event_id: String, ctx: Dictionary, prio: int, tone: String, text: String, now: int) -> void:
+	if offline_capture:
+		_record_offline(kind, event_id, ctx, prio, tone, text, now, _dur_for(event_id))
+		return
+	_try_show(_make_caption(event_id, ctx, prio, tone, text), now, false)
 
 func _dur_for(event_id: String) -> int:
 	var base := float(EV_META.get(event_id, {"dur": 3.0}).get("dur", 3.0))
@@ -668,7 +758,45 @@ func _zone_from_x(x: float) -> String:
 		return "中场"
 	return "后场"
 
+func _offline_add_touch(rec: Dictionary, b: Dictionary, snap: Dictionary) -> void:
+	if not offline_capture:
+		return
+	var actor: Dictionary = rec.get("actor", {})
+	var team := int(rec.get("team", 0))
+	var ctx := _base_ctx(snap, team, {})
+	var res := _resolve_actor(actor, ctx)
+	var ht := int(b.get("hit_times", 0))
+	var bstate := int(b.get("state", -1))
+	var pos = b.get("pos", [0.0, 0.0])
+	var vel = b.get("vel", [0.0, 0.0])
+	var trec := {
+		"actor": actor.duplicate(true), "display_name": str(res.get("text", "")) if bool(res.get("ok", false)) else "",
+		"team": team, "slot": int(rec.get("slot", 0)), "key": str(rec.get("key", "")),
+		"frame": offline_frame, "ms": _now, "is_attack": bool(rec.get("is_attack", false)),
+		"is_serve": bool(rec.get("is_serve", false)), "hit_times": ht,
+		"block": bstate == 1 or ht == 0, "ball_state": bstate,
+		"pos_x": float(pos[0]) if pos is Array and pos.size() > 0 else 0.0,
+		"pos_y": float(pos[1]) if pos is Array and pos.size() > 1 else 0.0,
+		"vel_x": float(vel[0]) if vel is Array and vel.size() > 0 else 0.0,
+		"vel_y": float(vel[1]) if vel is Array and vel.size() > 1 else 0.0,
+		"rally_id": offline_rally_id, "touch_index": offline_touch_events.size() - offline_rally_touch_start,
+		"pkt_idx": offline_pkt_idx,
+	}
+	rec["_offline_ref"] = trec
+	offline_touch_events.append(trec)
+
+func _mark_touch_attack(rec: Dictionary) -> void:
+	rec["is_attack"] = true
+	if offline_capture and rec.has("_offline_ref"):
+		var trec = rec["_offline_ref"]
+		if trec is Dictionary:
+			trec["is_attack"] = true
+
 func _start_rally(snap: Dictionary, now: int, emit: bool, actor: Dictionary, serve: bool) -> void:
+	if offline_capture:
+		offline_rally_id += 1
+		offline_rally_touch_start = offline_touch_events.size()
+		_offline_last_main_record = {}
 	_touches = []
 	_poss_touches = {1: [], 2: []}
 	_process_used = false
@@ -679,6 +807,7 @@ func _start_rally(snap: Dictionary, now: int, emit: bool, actor: Dictionary, ser
 	if serve and not actor.is_empty():
 		var rec := {"actor": actor, "team": int(actor["team"]), "slot": int(actor["slot"]), "key": _key(int(actor["team"]), int(actor["slot"])), "is_attack": false, "is_serve": true, "frame": now}
 		_touches.append(rec)
+		_offline_add_touch(rec, snap.get("ball", {}), snap)
 		_poss_touches[int(actor["team"])] = [rec]
 		if not _serve_emitted:
 			_serve_emitted = true
@@ -700,7 +829,7 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 	if _touches.size() > 0:
 		var prev: Dictionary = _touches[_touches.size() - 1]
 		if not bool(prev.get("is_serve", false)) and shooter_key == str(prev.get("key", "")):
-			prev["is_attack"] = true
+			_mark_touch_attack(prev)
 	# E08 block detection: opponent touches after an attack
 	if _touches.size() > 0 and not _block_event_fired:
 		var prev2: Dictionary = _touches[_touches.size() - 1]
@@ -714,6 +843,7 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 		if last_was_block and not block_event_fired_same(rec):
 			pass
 	_touches.append(rec)
+	_offline_add_touch(rec, b, snap)
 	var poss: Array = _poss_touches.get(team, [])
 	if poss.is_empty():
 		poss = []
@@ -731,7 +861,7 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 				var text4 := _render_event("E04", ctx4, tone4)
 				if text4 != "":
 					_process_used = true
-					_try_show(_make_caption("E04", ctx4, 3, tone4, text4), now, false)
+					_deliver_event("rally", "E04", ctx4, 3, tone4, text4, now)
 	# E08: if previous touch was the block touch and now rally continues, emit E08 once
 	if not _pending_block.is_empty() and not _block_event_fired:
 		var blk: Dictionary = _pending_block.get("block", {})
@@ -745,7 +875,7 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 				var tone8 := _tone_for("E08")
 				var text8 := _render_event("E08", ctx8, tone8)
 				if text8 != "":
-					_try_show(_make_caption("E08", ctx8, 2, tone8, text8), now, false)
+					_deliver_event("rally", "E08", ctx8, 2, tone8, text8, now)
 	# E06 check after marking attack
 	_check_e06(snap, now, emit)
 	# E19 long rally threshold
@@ -755,7 +885,7 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 		var tone19 := _tone_for("E19")
 		var text19 := _render_event("E19", ctx19, tone19)
 		if text19 != "":
-			_try_show(_make_caption("E19", ctx19, 2, tone19, text19), now, false)
+			_deliver_event("rally", "E19", ctx19, 2, tone19, text19, now)
 
 func block_event_fired_same(_rec: Dictionary) -> bool:
 	return false
@@ -780,7 +910,7 @@ func _check_e06(snap: Dictionary, now: int, emit: bool) -> void:
 		var text6 := _render_event("E06", ctx6, tone6)
 		if text6 != "":
 			_process_used = true
-			_try_show(_make_caption("E06", ctx6, 3, tone6, text6), now, false)
+			_deliver_event("rally", "E06", ctx6, 3, tone6, text6, now)
 
 func _ingest_ball(snap: Dictionary, now: int, emit: bool) -> void:
 	var b: Dictionary = snap.get("ball", {})
@@ -802,7 +932,7 @@ func _ingest_ball(snap: Dictionary, now: int, emit: bool) -> void:
 	if _rally_fresh and not _touches.is_empty():
 		var lk := _ball_key(b.get("shooter", []))
 		if lk != "" and lk == str(_touches[_touches.size() - 1].get("key", "")) and not bool(_touches[_touches.size() - 1].get("is_serve", false)):
-			_touches[_touches.size() - 1]["is_attack"] = true
+			_mark_touch_attack(_touches[_touches.size() - 1])
 			_check_e06(snap, now, emit)
 
 func _roster_events(snap: Dictionary) -> Array:
@@ -837,8 +967,7 @@ func _emit_single(event_id: String, ctx: Dictionary, now: int, emit: bool) -> vo
 	var text := _render_event(event_id, ctx, tone)
 	if text == "":
 		return
-	var cap := _make_caption(event_id, ctx, prio, tone, text)
-	_try_show(cap, now, false)
+	_deliver_event("rally", event_id, ctx, prio, tone, text, now)
 
 func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> void:
 	_point_counter += 1
@@ -983,6 +1112,29 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 	# Update persistent trackers
 	_streak_team = win_team
 	_last_non_tied_leader = next_last_leader
+	var offline_point_rec := {}
+	if offline_capture:
+		var kind := "other"
+		if ace_n > 0:
+			kind = "ace"
+		elif block_n > 0:
+			kind = "block"
+		elif shoot_n > 0:
+			kind = "shoot"
+		var scorer := _best_scoring_actor(win_team, ace_attr, block_attr, shoot_attr)
+		var t_start := clampi(offline_rally_touch_start, 0, offline_touch_events.size())
+		var t_end := offline_touch_events.size()
+		offline_point_rec = {
+			"frame": offline_frame, "ms": now, "rally_id": offline_rally_id, "set_no": _set_index + 1,
+			"win_team": win_team, "loser": loser,
+			"score_before": {1: before_w if win_team == 1 else before_l, 2: before_l if win_team == 1 else before_w},
+			"score_after": {1: after_w if win_team == 1 else after_l, 2: after_l if win_team == 1 else after_w},
+			"totals_after": {1: int(_prev_teams.get(1, {}).get("total", 0)), 2: int(_prev_teams.get(2, {}).get("total", 0))},
+			"kind": kind, "ace_n": ace_n, "block_n": block_n, "shoot_n": shoot_n,
+			"scorer": scorer.duplicate(true), "touch_start": t_start, "touch_end": t_end,
+			"streak": _streak_count, "target": target, "landing": _pending_landing,
+			"fall_in": _pending_fall_in, "is_set_ending": false,
+		}
 	# Clear pending counters/rally after building candidates
 	for tid in [1, 2]:
 		for cat in ["ace", "shoot", "block"]:
@@ -992,6 +1144,13 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 	# Show best main caption
 	if emit and not cands.is_empty():
 		_show_best_main(cands, snap, now, emit)
+	if offline_capture:
+		if not _offline_last_main_record.is_empty():
+			offline_point_rec["main_event"] = str(_offline_last_main_record.get("event_id", ""))
+			offline_point_rec["main_priority"] = int(_offline_last_main_record.get("priority", 2))
+			offline_point_rec["main_text"] = str(_offline_last_main_record.get("text", ""))
+			offline_point_rec["main_record_seq"] = int(_offline_last_main_record.get("seq", -1))
+		offline_points.append(offline_point_rec)
 
 func _best_scoring_actor(win_team: int, ace_attr: Array, block_attr: Array, shoot_attr: Array) -> Dictionary:
 	if shoot_attr.size() > 0:
@@ -1028,6 +1187,12 @@ func _show_best_main(cands: Array, snap: Dictionary, now: int, emit: bool) -> vo
 		var cap := _make_caption(ev, ctx, prio, tone, text)
 		if ev == "E17":
 			_e17_last_point = _point_counter
+		if offline_capture:
+			var rec := _record_offline("main", ev, ctx, prio, tone, text, now, int(cap.get("duration_ms", 3000)))
+			rec["is_main"] = true
+			rec["landing"] = str(ctx.get("落点", ""))
+			rec["out_confirmed"] = bool(ctx.get("out_confirmed", false))
+			return
 		_try_show(cap, now, true)
 		return
 
@@ -1053,6 +1218,12 @@ func perfect_block_event(team: int, slot: int, success: bool, now_ms: int, allow
 	if text == "":
 		return {}
 	var cap := _make_caption(ev, ctx, prio, tone, text)
+	if offline_capture:
+		var rec := _record_offline("perfect", ev, ctx, prio, tone, text, now_ms, int(cap.get("duration_ms", 3000)))
+		rec["team"] = team
+		rec["slot"] = slot
+		rec["success"] = success
+		return {}
 	_try_show(cap, now_ms, false)
 	return peek(now_ms)
 
@@ -1113,7 +1284,44 @@ func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 		ctx18["比分"] = _score_text(snap, final_s1, final_s2)
 		ctx18["局分"] = _score_text(snap, tt1, tt2)
 		ctx18["分差"] = str(absi(final_w - final_l))
-		if allow_display and _event_allowed("E18", 0):
+		if offline_capture:
+			var tone18o := _tone_for("E18")
+			var text18o := _render_event("E18", ctx18, tone18o)
+			if text18o != "":
+				_record_offline("main", "E18", ctx18, 0, tone18o, text18o, now_ms, _dur_for("E18"))
+			var inc18: Dictionary = _pending_inc.get(winner, {})
+			var ace18 := int(inc18.get("ace", 0))
+			var block18 := int(inc18.get("block", 0))
+			var shoot18 := int(inc18.get("shoot", 0))
+			var kind18 := "other"
+			if ace18 > 0:
+				kind18 = "ace"
+			elif block18 > 0:
+				kind18 = "block"
+			elif shoot18 > 0:
+				kind18 = "shoot"
+			var scorer18 := _best_scoring_actor(winner, _pending_attr[winner]["ace"], _pending_attr[winner]["block"], _pending_attr[winner]["shoot"])
+			var t_start18 := clampi(offline_rally_touch_start, 0, offline_touch_events.size())
+			var t_end18 := offline_touch_events.size()
+			var point18 := {
+				"frame": offline_frame, "ms": now_ms, "rally_id": offline_rally_id, "set_no": _set_index + 1,
+				"win_team": winner, "loser": loser,
+				"score_before": {1: prev_w if winner == 1 else prev_l, 2: prev_l if winner == 1 else prev_w},
+				"score_after": {1: final_s1, 2: final_s2},
+				"totals_after": {1: tt1, 2: tt2},
+				"kind": kind18, "ace_n": ace18, "block_n": block18, "shoot_n": shoot18,
+				"scorer": scorer18.duplicate(true), "touch_start": t_start18, "touch_end": t_end18,
+				"streak": _streak_count, "target": int(snap.get("target", 25)),
+				"landing": _pending_landing, "fall_in": _pending_fall_in, "is_set_ending": true,
+				"main_event": "E18", "main_priority": 0, "main_text": text18o,
+			}
+			offline_points.append(point18)
+			offline_set_ends.append({
+				"frame": offline_frame, "ms": now_ms, "set_no": _set_index + 1, "winner": winner,
+				"final_w": final_w, "final_l": final_l, "final_s1": final_s1, "final_s2": final_s2,
+				"totals_after": {1: tt1, 2: tt2}, "source": "total_increment",
+			})
+		elif allow_display and _event_allowed("E18", 0):
 			var tone18 := _tone_for("E18")
 			var text18 := _render_event("E18", ctx18, tone18)
 			if text18 != "":
@@ -1124,6 +1332,8 @@ func observe(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictionary:
 		_after_set_end()
 		_update_prev(snap)
 		_prev_atker_key = _ball_key(b.get("atker", []))
+		if offline_capture:
+			return {}
 		return tick(now_ms, allow_display)
 	# normal score changes
 	var prev_s1 := int(_prev_teams.get(1, {}).get("score", 0))
