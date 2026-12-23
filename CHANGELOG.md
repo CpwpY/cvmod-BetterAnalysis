@@ -1,5 +1,27 @@
 # BetterAnalysis 更新日志
 
+## 0.3.1 — 2026-12-23（hotfix：关闭实时解说后真正停用；真实 Steam 0.73.0 复核）
+
+> 用户反馈 Android 0.73 真机托管房关掉实时解说后仍严重卡顿、且该局无回放。0.3.1 只做关闭态零开销与 0.73 实机复核/收尾，**仍不做空摘/弹反/完美拦网统计**。
+
+### 关闭态热修
+
+- 0.3.0 即使 `enabled=false`，节点仍保持 `_process`+`_physics_process` 每帧回调（`_ensure_hud/_poll_bg_worker/_update_replay_mode/`节流判断）；Android 触屏下仍 4Hz 调 `_is_typing_fast()`（可能扫全树 Window）、`_can_show_hud_context`、`_collect_occupied`（扫 CardControl/移动控件）、重设按钮位置/文字；`on_perfect_block_result` 信号仍绑定；`GameCanvs.child_entered_tree/child_exiting_tree` 回调仍在；0.73 AI 完美拦网会提高该信号触发频率；残留极小但非“零”。
+- 0.3.1：关闭后立即 `set_process(false)` + `set_physics_process(false)`、解绑全部 perfectBlock 信号、隐藏 HUD 字幕面板、清空引擎/计时缓存；不再有每帧回调/字幕重排/换行测量/安全区/占用区/引擎/context 计算；只保留 **1 Hz Timer 看门狗**（实测约 0.03 ms/次）用于等待设置页/回放/报告和更新重开按钮；触屏按钮仍保留（文字“解说 关”，1 Hz 更新避让）供用户直接重开。F8、触屏按钮、设置页任何入口都能重新唤醒 `_process/_physics_process` 并恢复全部功能（设置页可见/回放播放/报告面板打开/后台分析运行时会自动短暂唤醒处理，结束后再次停用）；`_exit_tree` 断开 GameCanvs 信号，关闭/退出时无 BA 回调报错。
+- 0.3.0 已有效的优化保留并进一步降频：`_is_typing_fast` 的 Window 列表扫描 250ms→1s；占用区缓存 180ms→1s（测试模式仍逐次新鲜）；触控按钮仅触屏、4Hz。
+
+### 真实 Steam 0.73.0 实测（Windows `game.exe` 已更新 v0.73.0；自动化窗口 1920×1200/逻辑 1000×625）
+
+| 场景（自然 Stage 对局 15s+3s warmup） | 0.3.0（归档） | 0.3.1 |
+|---|---|---|
+| 真实 0.73 开解说 | avg 33.32 ms / 30.0 FPS；p95 36.21；max 43.89；CPU 22.06%；脚本 0.340+0.042 = **0.382 ms/帧**；字幕正常（2 条） | avg 33.34 ms / 30.0 FPS；p95 36.57；max 44.95；CPU 24.42%；脚本 0.293+0.036 = **0.329 ms/帧**；字幕正常（1 条） |
+| 真实 0.73 关解说 | avg 33.35 ms / 30.0 FPS；p95 40.29；CPU 21.07%；仍每帧 `_process`+`_physics_process`（0.029 ms/帧） | avg 33.35 ms / 30.0 FPS；p95 39.68；CPU 27.29%；**无 proc/phys 回调、无字幕/布局/context 样本；15s 内仅 watchdog 14 次共 0.44 ms（≈0.031 ms/次）** |
+| 真实 0.73 开 vs 关帧时间 | 33.32 vs 33.35 ms（相同） | 33.34 vs 33.35 ms（相同） |
+
+- **关键观察**：本机真实 0.73.0 自动化窗口即使 BA 关闭/零回调、或 0.3.0 关闭，平均帧时间也都是 **33.3 ms（30 FPS）**，不是 0.72.10 时的 60 FPS 上限；0.3.1 开/关帧时间无差异（33.34 vs 33.35 ms），CPU 差异在短对局自然波动内。这不能解释用户真机“严重卡顿”，但证明 **0.73 下 BA 关闭后自身没有逐帧工作**；0.73 在该测试环境为 30 FPS 属于游戏/环境侧，需用户在真机用“临时禁用/卸载 BA + 其他 mod 全关”的 A/B 对照确认。Android 真机/0.73 APK 实装仍未测。
+- 真实 0.73 回归（最终 0.3.1）：引擎 57/0、PC HUD 68/0、设置 45/0、布局+真实鼠标 17/0、覆盖层 14/0、完美拦网信号 5/0、**关闭态/唤醒探针 19/0**（is_processing=false、is_physics_processing=false、proc_n=0/phys_n=0、仅 watchdog、触屏/F8/设置页均可恢复）；强制移动端 0.73 还原工程副本（Godot 4.6，测试副本环境开关强制 mobile，非 Android 真机）：**HUD 219/0 + 关闭态/唤醒 19/0**（按钮“解说 关”可见且可点击重开、设置页可唤醒并注入 22 个控件）。真实 0.73 下 `[BetterAnalysis] loaded version=0.3.1 game=0.73.0`，本地化/Glow/新设置未引发 BA 每帧错误；退出清理 GameCanvs 信号后无 BA 堆栈错误。
+- **Android 真机托管房卡顿仍不能归因于 BA**：0.3.0 关闭后残留约 0.03 ms/帧（PC）或 0.18 ms/帧（0.72 强制移动端）在 0.73 PC 上也未见帧差异；若用户真机仍卡，优先让用户确认实际安装版本（0.3.0/0.3.1）、开关方式与按钮文字（是否显示“解说 关”）、同局其他 mod（BetterReplay 0.4.0 的 Glow 兜底/AutoCounter/BetterControls/BetterSkin 等）、托管房主机/网络与其他玩家、并提供 logcat/`user://logs` 中 `[BetterAnalysis] loaded version=...`、`enabled=...` 与 SCRIPT ERROR。可选 A/B：同一房内“仅 BA 且开关关 / BA 卸载 / 仅其他 mod”对比帧率。
+
 ## 0.3.0 — 2026-12-23（实时 HUD 性能修复版；目标 0.73.0 only）
 
 > 用户反馈“开启实时解说后游戏好卡”。本版优先交付实时性能修复，目标《赛博排球》**0.73.0 only**（不再维护 0.72.10 双兼容）；保留 0.1.0 实时 HUD 与 0.2.0 回放/赛后报告，全部默认/模板/称谓/双端布局不变。**空摘/弹反/完美拦网赛后使用分析延后到下一版，本版未包含。**
