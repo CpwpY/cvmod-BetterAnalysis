@@ -1,8 +1,1 @@
-{
-  "mod_name": "BetterAnalysis",
-  "display_name": "比赛解说与赛后分析",
-  "version": "0.3.2",
-  "author": "CPY",
-  "description": "比赛解说与赛后分析（BetterAnalysis）0.3.2（兼容《赛博排球》0.73.1 与 0.73.2）：实时 HUD 性能修复版 0.3.1 的全部功能 + 0.73.2 弹反规则更新。纯本地模板/数据，不联网、无需 API key。0.73.2 起“弹反”=第一触用攻球动作(atk_first)、来球有对方击球者、来球速度严格 >2000 且不在 match_settings.no_parry_zone_percent 划定的严禁弹反区域；0.73.0/0.73.1 旧规则为来球有对方击球者且速度 >1500（无禁区）；<0.73.0 旧回放保留兼容口径。报告/分析器按回放版本自动分流，禁区内速度>2000的一触攻单列“禁区内一触攻（非弹反）”，不再误报为弹反；报告缺口说明 0.73.x .bin 不记录 match_settings，如附加了 meta/packet 设置则自动应用禁区边界。实时 HUD（0.3.1 事件驱动/缓存/关闭后停用 process/physics、仅 1Hz watchdog）、回放自动解说与赛后报告保留；空摘/弹反/完美拦网专题统计仍延后。",
-  "aux_script": "BetterAnalysis.gd"
-}
+{}
