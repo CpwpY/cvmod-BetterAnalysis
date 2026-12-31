@@ -4,7 +4,7 @@ extends Node
 ## v0.1.0 P0：实时局面解说字幕 HUD + 设置保持。P2 BYOK/TTS 仅预留、默认关闭。
 
 const TAG := "[BetterAnalysis]"
-const VERSION := "0.3.1"
+const VERSION := "0.3.2"
 const CONFIG_PATH := "user://BetterAnalysis.json"
 const REPORT_DIR := "user://BetterAnalysis/reports"
 const SETTINGS_PAGE := "显示"
