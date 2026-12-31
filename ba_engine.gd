@@ -91,6 +91,7 @@ var offline_set_ends: Array = []
 var offline_rally_touch_start: int = 0
 var _offline_last_main_record: Dictionary = {}
 var _offline_last_rally_id: int = 0
+var offline_prev_shooter_key: String = ""
 
 func _pa(k: String, t0: int) -> void:
 	if not prof_on:
@@ -176,6 +177,7 @@ func reset() -> void:
 	offline_rally_touch_start = 0
 	_offline_last_main_record = {}
 	_offline_last_rally_id = 0
+	offline_prev_shooter_key = ""
 
 func _clear_rally(clear_touches: bool = true) -> void:
 	if clear_touches:
@@ -701,6 +703,7 @@ func _prime_from(snap: Dictionary) -> void:
 	_prev_atker_key = _ball_key(b.get("atker", []))
 	_prev_falled = bool(b.get("is_falled", false))
 	_prev_ball_found = not b.is_empty()
+	offline_prev_shooter_key = _ball_key(b.get("shooter", []))
 	_set_index = 0
 	_streak_team = 0
 	_streak_count = 0
@@ -751,6 +754,8 @@ func _update_prev(snap: Dictionary) -> void:
 	var b: Dictionary = snap.get("ball", {})
 	_prev_falled = bool(b.get("is_falled", false))
 	_prev_atker_key = _ball_key(b.get("atker", []))
+	if offline_capture:
+		offline_prev_shooter_key = _ball_key(b.get("shooter", []))
 
 func _accumulate_counters(snap: Dictionary) -> void:
 	# Hot path: update counter baselines in place (no per-slot per-frame Dictionary allocations).
@@ -812,6 +817,25 @@ func _offline_add_touch(rec: Dictionary, b: Dictionary, snap: Dictionary) -> voi
 	var bstate := int(b.get("state", -1))
 	var pos = b.get("pos", [0.0, 0.0])
 	var vel = b.get("vel", [0.0, 0.0])
+	# Incoming-context for version-aware parry classification (0.73.x) and optional no-parry-zone check.
+	# offline_prev_shooter_key is the previous frame's ball.shooter (the current frame may already be the new atk actor).
+	var in_team := 0
+	if offline_prev_shooter_key != "":
+		var pcs := offline_prev_shooter_key.split(":")
+		if pcs.size() >= 2:
+			in_team = int(pcs[0])
+	var ax := 0.0
+	var ax_known := false
+	var pls = snap.get("players", {})
+	if pls is Dictionary:
+		var plteam = pls.get(team, {})
+		if plteam is Dictionary:
+			var pinfo = plteam.get(int(rec.get("slot", 0)), {})
+			if pinfo is Dictionary:
+				var pa = pinfo.get("pos", null)
+				if pa is Array and pa.size() > 0:
+					ax = float(pa[0])
+					ax_known = true
 	var trec := {
 		"actor": actor.duplicate(true), "display_name": str(res.get("text", "")) if bool(res.get("ok", false)) else "",
 		"team": team, "slot": int(rec.get("slot", 0)), "key": str(rec.get("key", "")),
@@ -824,6 +848,8 @@ func _offline_add_touch(rec: Dictionary, b: Dictionary, snap: Dictionary) -> voi
 		"vel_y": float(vel[1]) if vel is Array and vel.size() > 1 else 0.0,
 		"rally_id": offline_rally_id, "touch_index": offline_touch_events.size() - offline_rally_touch_start,
 		"pkt_idx": offline_pkt_idx,
+		"in_shooter_key": offline_prev_shooter_key, "in_shooter_team": in_team,
+		"actor_x": ax, "actor_x_known": ax_known,
 	}
 	rec["_offline_ref"] = trec
 	offline_touch_events.append(trec)
