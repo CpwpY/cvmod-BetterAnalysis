@@ -4,7 +4,7 @@ extends RefCounted
 ## Reads a .bin meta/packets directly or accepts pre-loaded ones; never touches Game state.
 
 const SCHEMA := "ba_replay_analysis/1"
-const ANALYZER_VERSION := "0.2.0"
+const ANALYZER_VERSION := "0.3.2"
 const ROLE_CN := {1: "二传", 2: "副攻", 3: "主攻"}
 const ROLE_MIX_KEY := {1: "SecondAtker", 2: "SubAtker", 3: "MainAtker"}
 const ATK_TYPES := {1: "Normal", 2: "Kill", 3: "HighPass", 4: "HighUnPass"}
@@ -127,6 +127,12 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 	if target <= 0 or target > 99:
 		target = 25
 	var version := str(meta.get("version", ""))
+	# Optional replay-attached match settings (not written by stock ReplayRecorder 0.73.x; accepted if a future
+	# recorder or a test fixture attaches them to meta or emits a match_settings packet). Never read live Game state.
+	var replay_match_settings := {}
+	_merge_match_settings(replay_match_settings, meta.get("match_settings", null), "meta.match_settings")
+	if meta.has("no_parry_zone_percent"):
+		_merge_match_settings(replay_match_settings, {"no_parry_zone_percent": meta.get("no_parry_zone_percent"), "court_size_factor": meta.get("court_size_factor", replay_match_settings.get("court_size_factor", 1.0))}, "meta.no_parry_zone_percent")
 	# ---- state ----
 	var pstate := {1: {}, 2: {}}
 	for tid in [1, 2]:
@@ -173,8 +179,16 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 		while i < total_packets and packets[i] is Dictionary and int((packets[i] as Dictionary).get("f", 0)) == fr:
 			var pk2: Dictionary = packets[i]
 			var d = pk2.get("d", {})
+			if d is Dictionary:
+				var dtype := str(d.get("type", ""))
+				if dtype == "match_settings" or d.has("no_parry_zone_percent"):
+					_merge_match_settings(replay_match_settings, d.get("settings", d), "packet.match_settings")
+				elif d.get("room_attributes") is Dictionary and (d.get("room_attributes") as Dictionary).has("match_settings"):
+					_merge_match_settings(replay_match_settings, d["room_attributes"]["match_settings"], "packet.room_attributes")
 			var data = d.get("data", {}) if d is Dictionary else {}
 			if data is Dictionary:
+				if data.get("match_settings") is Dictionary:
+					_merge_match_settings(replay_match_settings, data["match_settings"], "packet.data.match_settings")
 				if data.has("ball") and data["ball"] is Dictionary:
 					ball_packets += 1
 					var bd: Dictionary = data["ball"]
@@ -290,6 +304,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 	var roster := _build_roster(meta, heroes_meta, hero_team_state, packets, first_frame, last_frame, pstate, target)
 	var segments: Array = roster["segments"]
 	var humans: Array = roster["humans"]
+	var parry_rule := _build_parry_rule(version, replay_match_settings)
 	# ---- post-process touches ----
 	var touches_raw: Array = eng.offline_touch_events
 	var touches: Array = []
@@ -355,6 +370,10 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 		var sl := int(tc.get("slot", 0))
 		var tf := int(tc.get("frame", 0))
 		var key := "%d:%d" % [tid, sl]
+		if int(tc.get("in_shooter_team", 0)) == 0 and t > 0:
+			var pt_prev: Dictionary = touches[t - 1]
+			if int(pt_prev.get("rally_id", -1)) == int(tc.get("rally_id", -2)) and int(pt_prev.get("team", 0)) != 0:
+				tc["in_shooter_team_fallback"] = int(pt_prev.get("team", 0))
 		var block_touch: bool = bool(tc.get("block", false))
 		if pb_ok_by_slot.has(key):
 			for pbf in pb_ok_by_slot[key]:
@@ -476,7 +495,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 			p4["first_handling"]["block"] = int(p4["first_handling"].get("block", 0)) + 1
 			p4["first_total"] += 1
 		elif k2 == "atk_first":
-			var h := "parry" if float(tc.get("in_speed", 0.0)) > 2000.0 else "atk_first_slow"
+			var h := _classify_atk_first(tc, int(tc.get("team", 0)), parry_rule)
 			was_parry = h == "parry"
 			p4["first_handling"][h] = int(p4["first_handling"].get(h, 0)) + 1
 			p4["first_total"] += 1
@@ -675,6 +694,8 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 				unknown_atk_total += 1
 	if unknown_atk_total > 0:
 		gaps.append("攻球动作类型 Unknown：%d/%d 次攻球触球（可能是空挥/自定义/高度/低手等未归类/动作包缺失）；Unknown 不当作风格类型。" % [unknown_atk_total, all_atk_total])
+	for pgap in _parry_rule_gaps(parry_rule):
+		gaps.append(pgap)
 	gaps.append("本报告只读 .bin 回放原始数据：不使用聊天/表情/语音，不读取 BetterReplay 私有侧车，不写入/不修改 player_db。")
 	gaps.append("赛点/整场结束/暂停/战术名/心态/体力/伤病/精确下网/打手出界/ACE 是否零触球等不推断；落点与触球类型为规则推断（非官方事件）。")
 	if not has_human:
@@ -700,13 +721,14 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 		"multiple_reset_suspected": multiple_reset, "records": records.size(), "feed_frames": feed_frames,
 		"valid_for_style": valid_for_style,
 		"analysis_ms": Time.get_ticks_msec() - t0,
+		"parry_rule": parry_rule.duplicate(true),
 	}
 	var result := {
 		"ok": true, "code": "ok", "message": "", "schema": SCHEMA, "analyzer_version": ANALYZER_VERSION,
 		"file": "", "file_name": "", "size_bytes": 0, "sha256": "", "timing": {"analysis_ms": Time.get_ticks_msec() - t0},
 		"meta": _summarize_meta(meta, first_frame, last_frame, total_packets, target),
 		"summary": summary, "quality": {"has_humans": has_human, "truncated": truncated, "initial_score_nonzero": initial_score_nonzero, "partial_start": initial_score_nonzero, "multiple_reset_suspected": multiple_reset, "has_setended_field": has_setended_field, "pb_observed": pb_observed, "pb_version_supported": version_ok_pb, "dig_missing_names": dig_missing_names, "unknown_atk_total": unknown_atk_total, "all_atk_total": all_atk_total, "valid_for_style": valid_for_style, "sets_complete": total_sets_complete},
-		"warnings": warnings, "gaps": gaps,
+		"warnings": warnings, "gaps": gaps, "parry_rule": parry_rule.duplicate(true),
 		"roster": {"segments": _roster_public(segments), "humans": humans_names, "changes": roster["changes"], "meta_players": roster["meta_players"]},
 		"teams": teams, "players": players_arr, "sets": sets, "score_events": score_events, "set_ended_raw": set_ended_raw,
 		"points": points, "touches": touches, "actions": actions, "perfect_blocks": pb_events,
@@ -758,6 +780,7 @@ func _make_snapshot(pstate: Dictionary, bstate: Dictionary, scores: Dictionary, 
 				"state": st, "name": str(ps.get("name", "")),
 				"hero": str(heroes_meta.get(tid, {}).get(idx, "")),
 				"shoot": int(ps.get("shootScore", 0)), "block": int(ps.get("blockScore", 0)), "ace": int(ps.get("aceScore", 0)),
+				"pos": ps.get("pos", []),
 			}
 	var b := {}
 	if clear_ball:
@@ -920,3 +943,81 @@ func _seg_for(segments: Array, team: int, slot: int, frame: int) -> Dictionary:
 			if best.is_empty() or int(sg["start_frame"]) >= int(best["start_frame"]):
 				best = sg
 	return best
+
+# ============================ v0.3.2 version-aware parry rule ============================
+func _merge_match_settings(dst: Dictionary, src, source: String) -> void:
+	if not (src is Dictionary):
+		return
+	var sd: Dictionary = src
+	if sd.has("no_parry_zone_percent"):
+		dst["no_parry_zone_percent"] = int(sd.get("no_parry_zone_percent", 0))
+		dst["court_size_factor"] = maxf(0.1, float(sd.get("court_size_factor", dst.get("court_size_factor", 1.0))))
+		dst["__source"] = source
+
+func _build_parry_rule(version: String, ms: Dictionary) -> Dictionary:
+	# Native truth (0.73.2): player.is_parry_ball = shooter exists && shooter.team != team && ball.speed > 2000.0;
+	#   is_parry_forbidden = is_parry_ball && team.is_in_no_parry_zone(player) (0.73.2+ only).
+	# Native truth (0.73.0/0.73.1): ball.shooter exists && shooter.team != team && ball.speed > 1500 (no zone).
+	# Older replays keep the legacy BA/player_db 2000 rule so historical reports do not change meaning.
+	var r := {
+		"rule_id": "legacy_lt_073_ba2000", "version": version, "mode": "legacy",
+		"threshold": 2000.0, "require_shooter": false, "zone_supported": false,
+		"zone_known": false, "zone_percent": 0, "zone_source": "unavailable",
+		"court_size_factor": 1.0, "ground_size_model": 900.0,
+	}
+	if _version_ge(version, "0.73.2"):
+		r["rule_id"] = "0.73.2+"; r["mode"] = "0732"; r["threshold"] = 2000.0
+		r["require_shooter"] = true; r["zone_supported"] = true
+		if ms.has("no_parry_zone_percent"):
+			r["zone_known"] = true
+			r["zone_percent"] = clampi(int(ms.get("no_parry_zone_percent", 0)), -100, 100)
+			r["zone_source"] = str(ms.get("__source", "replay_settings"))
+			r["court_size_factor"] = maxf(0.1, float(ms.get("court_size_factor", 1.0)))
+			r["ground_size_model"] = 900.0 * float(r["court_size_factor"])
+	elif _version_ge(version, "0.73.0"):
+		r["rule_id"] = "0.73.0-0.73.1"; r["mode"] = "0731"; r["threshold"] = 1500.0
+		r["require_shooter"] = true
+	return r
+
+func _classify_atk_first(tc: Dictionary, team: int, rule: Dictionary) -> String:
+	# Returns "parry", "atk_first_slow", or "atk_first_no_parry" (speed would be parry-level but location is forbidden).
+	var ins := float(tc.get("in_speed", 0.0))
+	var in_team := int(tc.get("in_shooter_team", 0))
+	if in_team == 0:
+		in_team = int(tc.get("in_shooter_team_fallback", 0))
+	var shooter_ok := in_team != 0 and in_team != team
+	var speed_ok := ins > float(rule["threshold"])
+	var is_parry := speed_ok and (shooter_ok or not bool(rule["require_shooter"]))
+	tc["parry_threshold_used"] = float(rule["threshold"])
+	tc["in_shooter_team_effective"] = in_team
+	tc["parry_shooter_ok"] = shooter_ok
+	tc["parry_zone_forbidden"] = false
+	if is_parry and bool(rule["zone_supported"]) and bool(rule["zone_known"]) and int(rule["zone_percent"]) != 0:
+		if bool(tc.get("actor_x_known", false)):
+			var pct := int(rule["zone_percent"])
+			var x := absf(float(tc.get("actor_x", 0.0)))
+			var ground := float(rule["ground_size_model"])
+			var forbidden := false
+			if pct > 0:
+				forbidden = x < ground * float(pct) / 100.0
+			else:
+				forbidden = x > ground * (1.0 - float(-pct) / 100.0)
+			tc["parry_zone_forbidden"] = forbidden
+			if forbidden:
+				return "atk_first_no_parry"
+	return "parry" if is_parry else "atk_first_slow"
+
+func _parry_rule_gaps(rule: Dictionary) -> Array:
+	var out: Array = []
+	var mode := str(rule.get("mode", "legacy"))
+	if mode == "0732":
+		out.append("弹反口径（0.73.2+）：第一触用攻球动作(atk_first)、来球有对方击球者(shooter.team != 自己队伍)、来球速度 >2000，且球员不在“严禁弹反区域”才计为弹反；来球 <=2000 的一触攻为普通一触攻（atk_first_slow）；禁区内高速一触尝试被游戏在 on_atk_enter/atk_add_force 拦截，不会产生 atk 触球，也不计为弹反。二触攻/三触攻/补扣/探头不计入弹反。")
+		if bool(rule.get("zone_known", false)):
+			out.append("严禁弹反区域：从回放附带设置读取 no_parry_zone_percent=%d（来源 %s），court_size_factor=%.2f；按触球帧球员 |x| 与该 ground_size=900×factor 模型近似判定（正数：|x| < ground×pct/100 严禁；负数：|x| > ground×(1-|pct|/100) 严禁；边界严格不等号，等于边界不算禁区）。" % [int(rule.get("zone_percent", 0)), str(rule.get("zone_source", "")), float(rule.get("court_size_factor", 1.0))])
+		else:
+			out.append("本回放未携带 match_settings/no_parry_zone_percent（0.73.x ReplayRecorder 只记录 unitInfo 球/球员/比分，设置同步不进 .bin；读取 live Game 设置会张冠李戴）：无法从文件独立复核禁区设置。弹反仅按“对方击球者 + >2000”阈值判定；游戏中禁区内弹反尝试不会产生 atk 触球，故不会被误计为弹反。若录制方未来附带 meta.match_settings.no_parry_zone_percent 或 match_settings 包，本分析会自动应用禁区排除。")
+	elif mode == "0731":
+		out.append("弹反口径（0.73.0/0.73.1）：第一触攻球(atk_first)且来球有对方击球者(shooter.team != 自己队伍)、来球速度 >1500 即弹反（原生旧规则，无严禁弹反区域）；1500–2000 的弹反已计入，<=1500 为普通一触攻；二触攻/三触攻不计入弹反。")
+	else:
+		out.append("弹反口径（旧版 <0.73.0，兼容历史回放/player_db 标签）：沿用 BA 旧规则 in_speed>2000，未核对原生 shooter 条件与 0.73.2 禁区；0.73.0 及以上回放不使用此旧口径。")
+	return out
