@@ -1,7 +1,20 @@
-# BetterAnalysis 0.3.1 — 比赛解说与赛后分析（适配《赛博排球》0.73.0）
+# BetterAnalysis 0.3.2 — 比赛解说与赛后分析（兼容《赛博排球》0.73.1 / 0.73.2）
 
-> **0.3.1 是 0.3.0 的关闭态热修（hotfix）**，目标平台 **《赛博排球》0.73.0 only**（不再为 0.72.10 做双兼容）。保留 0.1.0 实时局面解说与 0.2.0 回放自动解说/赛后报告；**空摘、弹反、完美拦网的赛后使用分析延后到下一版，本版未包含**。
+> **0.3.2 适配《赛博排球》0.73.2 的弹反/严禁弹反区域规则，兼容 0.73.1 与旧回放**；实时 HUD、回放解说、赛后报告与 0.3.1 关闭态性能修复全部保留。保留 0.1.0 实时局面解说与 0.2.0 回放自动解说/赛后报告；**空摘/完美拦网专题使用分析仍延后，本版未包含**。
 > 纯本地模板/数据：不联网、无需 API key、不写回放/`player_db`/游戏状态；真人原始显示名，无真人槽位按实际角色叫“人机主攻/副攻/二传”。
+
+## 0.3.2 弹反规则适配（0.73.2 原生口径 + 0.73.1 兼容）
+
+- **原生 0.73.2**（源码对照）：`is_parry_ball()` = 来球 `shooter` 存在且 `shooter.team != 自己队伍` 且 `ball.speed > 2000`；`is_parry_forbidden()` = `is_parry_ball` 且 `team.is_in_no_parry_zone(player)`。禁区来自 `Game.match_settings.no_parry_zone_percent`（-100..100；正数从网前 `web_dis < ground_size*pct/100`，负数从底线 `web_dis > ground_size*(1-|pct|/100)`，边界严格不等号；`on_atk_enter`/`atk_add_force` 在禁区内提前 return，不产生弹反/攻球触球）。**0.73.0/0.73.1 旧规则**：`ball.shooter` 存在、`shooter.team != team`、`ball.speed > 1500`，无禁区。
+- **分析器版本分流**：`meta.version >= 0.73.2` → 对方击球者 + `in_speed > 2000`；`0.73.0/0.73.1` → 对方击球者 + `in_speed > 1500`（不再漏 1500–2000 弹反）；`<0.73.0` 保留旧 BA/player_db 2000 口径（旧回放 `144633` 一触统计与 0.2.0 基线逐项一致）。来球击球者取上一帧 `ball.shooter` 归属，缺失时用同回合上一触队伍兜底；旧版不启用 shooter 条件。
+- **0.73.2 禁区处理**：`ba_replay`/`ba_report` 新增分类 **`atk_first_no_parry`（禁区内一触攻，非弹反）**。支持从 `meta.match_settings`、`meta.no_parry_zone_percent` 或 `match_settings`/`room_attributes` 数据包读取设置（若回放附带）；按触球帧球员 `|x|` 与 `ground_size=900×court_size_factor` 模型判定（每队 3 槽、地图未旋转的近似，详见数据缺口）。触发者为“速度达到弹反档位但在禁区内”的一触攻：不计入 `parry`/弹反爱好者，四端报告（Markdown/HTML/BBCode/纯文本）与缺口说明同步显示。**原生 0.73.x ReplayRecorder 只录 unitInfo 球/球员/比分，不录 match_settings/no_parry_zone_percent**：未附带设置时报告明确写“无法从文件独立复核禁区”，仅按“对方击球者 + >2000”判定；实机禁区内弹反尝试被游戏拦截，不会产生 atk 触球，故不会被误计为弹反。若未来录制器/测试回放附带设置则自动应用严格禁区。
+- **报告**：`快弹反` 统一为 `弹反`；派生标签/建议/手牌表加入禁区一触攻类别（标 `not_comparable`，不直接对比 player_db 弹反爱好者）；`ANALYZER_VERSION`/`REPORT_VERSION` 升 0.3.2。实时 HUD/回放解说默认/0.3.1 关闭态性能修复代码路径不变。
+- **实测（真实当前 Steam v0.73.1 + 恢复源 0.73.2）**：
+  - 真实 Steam **0.73.1**：`_ba_engine_test_probe` **57/0**、`_ba_hud_probe` **68/0**。
+  - 恢复源 **0.73.2 PC 测试副本**（`_ba_0732_pc_test`，Godot 4.6 headless `res://tools/match_settings_probe.tscn`）：**282 PASS / 全部通过**，覆盖原生 `is_parry_ball`（对方高速 true；己方/低速/等于2000/无击球者 false）、`is_in_no_parry_zone` 正负 20% 网前/底线 10%/30% 两队、禁区内 `on_atk_enter` 不改球速/状态、离开禁区恢复攻球。
+  - **BA 合成回放/快照探针 51/0**：0.73.2 速度 2500 正常弹反；2500 在禁区（20%：x=90/179.9；-20%：810/720.1；100%：899；court×1.2：180<216）→ 非弹反；边界 x=180/720/900、court×1.2 x=270 → 弹反；速度 2000 严格不算/2000.1 算；1500/1700/1500–2000 在 0.73.2 不算；同队击球者不算；设置可从 meta/packet 读取；0.73.1 1500 不算、1500.1/1700/1800/1999.9/2000/2500 算（并忽略 0.73.2 禁区设置）；0.72.10 legacy 1700 不算/2500 算；MD/HTML/BBCode/plain 同步含新分类或规则/禁区缺口。
+  - 旧回放 `replay_20261222_144633.bin`（0.72.10）重跑：`first_handling/first_total/first_fast/first_parry_fast` 与 0.2.0 基线 **0 差异**。
+- **限制**：Steam 当前 0.73.1，无 0.73.2 可运行完整游戏/无 0.73.1–0.73.2 实机录制回放；0.73.1/0.73.2 规则由恢复源原生探针 + 等价合成回放覆盖，不是真机/实机 `.bin` 实测；Android 真机未测；`.bin` 不携带 match_settings 时禁区只能依赖游戏拦截与报告缺口，不能从文件独立复核；`ground_size=900×court_size_factor`/3 槽/未旋转为模型近似；空摘/完美拦网专题统计仍延后。证据：`BetterAnalysis_0.3.2_evidence/`、`BetterAnalysis_0.3.2_热修复测试与发布日志.md`。
 
 ## 0.3.1 关闭态热修与真实 0.73.0 复核
 
