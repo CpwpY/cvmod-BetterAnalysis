@@ -2,11 +2,11 @@ extends RefCounted
 ## BetterAnalysis report builder (pure): Markdown, self-contained HTML (inline CSS/SVG), in-game BBCode.
 ## All numbers come from ba_replay.gd analysis; style tags come read-only from style_snapshot.json (player_db snapshot).
 
-const REPORT_VERSION := "0.2.0"
+const REPORT_VERSION := "0.3.2"
 const DIM_LABEL := {"first_touch": "一触处理", "attack_type": "攻球类型", "landing": "落点倾向", "tempo": "节奏", "hit_position": "击球点", "second_touch": "二传/第二触", "speed": "球速"}
 const DIM_ORDER := ["first_touch", "attack_type", "landing", "tempo", "hit_position", "second_touch", "speed"]
 const TONE_CN := {"mixed": "混合", "pro": "专业", "hype": "激情", "data": "数据", "light": "轻松"}
-const HANDLING_CN := {"block": "拦网触球", "parry": "快弹反", "atk_first_slow": "慢一触攻", "active_air": "主动空中摘球", "active_ground": "主动地面摘球", "passive": "被动接球", "unknown": "未知（dig 不可信）", "defend": "站定防守", "body": "身体挡球"}
+const HANDLING_CN := {"block": "拦网触球", "parry": "弹反", "atk_first_slow": "慢一触攻", "atk_first_no_parry": "禁区内一触攻（非弹反）", "active_air": "主动空中摘球", "active_ground": "主动地面摘球", "passive": "被动接球", "unknown": "未知（dig 不可信）", "defend": "站定防守", "body": "身体挡球"}
 const ZONE_CN := {"front": "前场（网底）", "mid": "中场", "back": "后场"}
 const ATK_CLASS_CN := {"Normal": "平扣(Normal)", "Kill": "钉地板(Kill)", "HighPass": "高过(HighPass)", "HighUnPass": "高过未过(HighUnPass)", "CustomAngle": "派生角度(CustomAngle)", "Unknown": "未知(Unknown)"}
 
@@ -227,6 +227,7 @@ func _derive_current(h: Dictionary) -> Dictionary:
 		elif k == "block": first_map["帝国之壁"] = int(first_map.get("帝国之壁", 0)) + v
 		elif k == "parry": first_map["弹反爱好者"] = int(first_map.get("弹反爱好者", 0)) + v
 		elif k == "atk_first_slow": first_map["慢一触攻"] = int(first_map.get("慢一触攻", 0)) + v
+		elif k == "atk_first_no_parry": first_map["禁区内一触攻"] = int(first_map.get("禁区内一触攻", 0)) + v
 		elif k == "passive": first_map["被动接球"] = int(first_map.get("被动接球", 0)) + v
 		elif k == "unknown": first_map["未知"] = int(first_map.get("未知", 0)) + v
 		else: first_map[k] = v
@@ -320,8 +321,8 @@ func _compare_rows(h: Dictionary, profile: Dictionary) -> Array:
 						elif t == "摘球手" and str(cur["first_derived_tag"]) == "摘球手": ok = true
 						elif t == "好一！": unclear = true
 					if ok: row["status"] = "consistent"; row["note"] = "本场首位一触类型与生涯主标签一致（BA 简化分类：passive 与 defend/body 不一概等同）"
-					elif str(cur["first_derived_tag"]) == "被动接球" or str(cur["first_derived_tag"]) == "未知" or str(cur["first_derived_tag"]) == "慢一触攻":
-						row["status"] = "not_comparable"; row["note"] = "本场采用 BA 简化一触分类（无主动 dig 动作归 passive；defend/body/好一与摘球不完全等同），不能直接判与生涯标签相反"
+					elif str(cur["first_derived_tag"]) == "被动接球" or str(cur["first_derived_tag"]) == "未知" or str(cur["first_derived_tag"]) == "慢一触攻" or str(cur["first_derived_tag"]) == "禁区内一触攻":
+						row["status"] = "not_comparable"; row["note"] = "本场采用 BA 简化一触分类（无主动 dig 动作归 passive；defend/body/好一与摘球不完全等同；禁区一触攻为 0.73.2 规则专用分类），不能直接判与生涯标签相反"
 					elif unclear and str(cur["first_derived_tag"]) != "未知": row["status"] = "not_comparable"; row["note"] = "本场采用 BA 简化一触分类，不与 player_db 的“好一！”逐项等同"
 					else: row["status"] = "different"; row["note"] = "本场首位一触类型与生涯标签不同（单场样本，不构成改标签依据）"
 			"attack_type":
@@ -567,7 +568,10 @@ func _build_suggestions(rows_by_human: Dictionary) -> Array:
 			if top_tag == "帝国之壁":
 				ftxt = "拦网触球最多（%d 次；占一触有效样本 %s）。继续保持网前预判与手型；同时注意拦网后的落地保护和后场补位（站位补位不在回放数据中，属于训练原则建议）。" % [block_n, _pct(block_n, int(cur["first_n"]))]
 			elif top_tag == "弹反爱好者":
-				ftxt = "快弹反 %d 次为最多。对快球继续用弹反可以抢节奏；但弹反后二传/第二触质量需要同步训练，避免只把球挡起却把组织难度留给队友。" % parry_n
+				ftxt = "弹反 %d 次为最多。对快球继续用弹反可以抢节奏；但弹反后二传/第二触质量需要同步训练，避免只把球挡起却把组织难度留给队友。" % parry_n
+			elif top_tag == "禁区内一触攻":
+				var cust_n := int(fh.get("atk_first_no_parry", 0))
+				ftxt = "禁区内一触攻 %d 次（来球速度达到弹反档位，但触球位置在“严禁弹反区域”，按规则不算弹反）。这类球应按普通一触攻/其他处理来读，不纳入弹反爱好者判断；如要练弹反，先在禁区外练习。" % cust_n
 			elif top_tag == "摘球手":
 				ftxt = "主动空中/地面摘球共 %d 次（空中 %d / 地面 %d），一触主动性是亮点。保持主动迎球；若本场被动接球 %d 次偏多，可继续练习“先判断落点再移动”。" % [active_n, int(fh.get("active_air", 0)), int(fh.get("active_ground", 0)), passive_n]
 			elif top_tag == "被动接球":
@@ -576,7 +580,7 @@ func _build_suggestions(rows_by_human: Dictionary) -> Array:
 				ftxt = "本场一触样本虽够，但多数为未知分类，建议参考 player_db 的原始一触口径，而非仅看本报告简化分类。"
 			else:
 				ftxt = "一触类型以 %s 为主。建议继续巩固该处理，并把第二触（%d 次）与后续进攻质量一起复盘。" % [top_tag, int(cur["second_n"])]
-			hc.append({"category": "一触/防守", "title": ftitle, "text": ftxt + ("（注：本报告一触为简化分类：block/parry/atk_first_slow/主动摘球/被动接球/未知；不等同 player_db 的 defend/body 细分。）"), "evidence": _event_evidence_texts(raw, "dig", 2) + _event_evidence_texts(raw, "block", 1), "sample_n": int(cur["first_n"]), "confidence": "中（可信 dig 动作=%d；BA 简化一触分类）" % int(h["dig_actions"])})
+			hc.append({"category": "一触/防守", "title": ftitle, "text": ftxt + ("（注：本报告一触为简化分类：block/parry/atk_first_slow/atk_first_no_parry/主动摘球/被动接球/未知；不等同 player_db 的 defend/body 细分；弹反阈值/禁区按回放版本口径，详见数据缺口。）"), "evidence": _event_evidence_texts(raw, "dig", 2) + _event_evidence_texts(raw, "block", 1), "sample_n": int(cur["first_n"]), "confidence": "中（可信 dig 动作=%d；BA 简化一触分类）" % int(h["dig_actions"])})
 		elif int(h["touches"].get("dig", 0)) > 0 or int(cur["first_n"]) == 0:
 			var dig_touches := int(h["touches"].get("dig", 0))
 			hc.append({"category": "一触/防守", "title": "%s：本场 dig 动作不可信/为 0，一触先不下结论" % raw, "text": "本场该玩家 dig 动作为 %d 条（可信 dig=%d），但规则上有 %d 次接球/防守类触球；dig=0 不等于没防守，可能是旧版自录缺失或未记录。建议用包含可信 dig 的录制（0.72.10+ 权威主机/自录，或 BR 0.4+ 权威自录）复测一传；本报告不把缺少 dig 的接球硬判成张臂/站定。" % [int(h["dig_actions"]), int(h["dig_actions"]), dig_touches], "evidence": _event_evidence_texts(raw, "dig", 2), "sample_n": dig_touches, "confidence": "高（数据缺口）"})
@@ -1110,7 +1114,7 @@ func _touches_brief(t: Dictionary) -> String:
 
 func _handling_brief(fh: Dictionary) -> String:
 	var parts: Array = []
-	for k in ["block", "parry", "atk_first_slow", "active_air", "active_ground", "passive", "unknown", "defend", "body"]:
+	for k in ["block", "parry", "atk_first_slow", "atk_first_no_parry", "active_air", "active_ground", "passive", "unknown", "defend", "body"]:
 		var v := int(fh.get(k, 0))
 		if v > 0: parts.append("%s %d" % [str(HANDLING_CN.get(k, k)), v])
 	return "、".join(PackedStringArray(parts)) if not parts.is_empty() else "无"
