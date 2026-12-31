@@ -1,5 +1,29 @@
 # BetterAnalysis 更新日志
 
+## 0.3.2 — 2026-12-31（《赛博排球》0.73.2 弹反规则适配；兼容 0.73.1）
+
+### 0.73.2 变化（对照恢复源 `cybervolley0731` / `cybervolley0732`）
+
+- 原生 `Player.PARRY_MIN_BALL_SPEED = 2000.0`；`is_parry_ball()`：来球 `shooter` 存在、`shooter.team != 自己队伍`、`ball.speed > 2000`；`is_parry_forbidden()`：`is_parry_ball` 且 `team.is_in_no_parry_zone(self)`。`Team.is_in_no_parry_zone` 读 `Game.match_settings.no_parry_zone_percent`（-100..100）：正数禁区从网前算（`web_dis < ground_size * pct/100`），负数从底线算（`web_dis > ground_size * (1 - |pct|/100)`），边界为严格不等号；`atk_add_force`/`on_atk_enter` 在禁区内提前 return，不产生弹反/攻球触球。
+- 0.73.0/0.73.1 旧规则：`ball.shooter` 存在、`shooter.team != team`、`ball.speed > 1500`，没有严禁弹反区域（源码均为 `ball.speed > 1500`）。
+- 0.73.2 装饰透明度拆分、本地化新键（`UiNoParryZone*` 等）、`no_parry_zone_percent` 新设置/面板/Command/translation：BA 不读写这些 UI/描边/透明度字段，不引用新本地化键；回放/ServerProcessor/GameCanvs 依赖符号静态核对仍在（见证据）。
+
+### 修复（`ba_replay.gd` / `ba_engine.gd` / `ba_report.gd`）
+
+- **弹反按回放版本分流**：`meta.version >= 0.73.2` → 来球对方击球者 + `in_speed > 2000`；`0.73.0/0.73.1` → 来球对方击球者 + `in_speed > 1500`；`<0.73.0` 保留旧 BA/player_db 2000 口径，旧回放统计不变（实测 0.72.10 `144633` 的 `first_handling/first_total/first_fast/first_parry_fast` 与 0.2.0 基线逐项一致）。修复 0.3.1 硬编码 2000 导致 0.73.1 的 1500–2000 弹反被漏标为 `atk_first_slow`。
+- **来球击球者条件**：`ba_engine` 离线采集记录上一帧 `ball.shooter` 归属（`in_shooter_team`），并对回放边界/缺字段使用同一回合上一触队伍兜底；己方击球者（shooter.team==自己）不再算弹反；旧版 `<0.73.0` 不启用该条件以保留历史口径。
+- **0.73.2 禁区**：`0.73.2+` 且回放附带 `match_settings.no_parry_zone_percent`（支持 `meta.match_settings`、`meta.no_parry_zone_percent`、`match_settings`/`room_attributes` 数据包）时，按触球帧球员 `|x|` 与 `ground_size = 900 × court_size_factor` 模型判定；正数网前严格 `<`、负数底线严格 `>`、0%/边界不算禁区。命中者单列 **`atk_first_no_parry`（禁区内一触攻，非弹反）**，不进入 `first_handling.parry`/弹反爱好者；报告四端同步显示并加入数据缺口。**0.73.x 原生 ReplayRecorder 只录 unitInfo（球/球员/比分），不录 `match_settings`/`no_parry_zone_percent`**：未附带设置时报告明确写“未携带设置、无法从文件独立复核禁区”，仅按“对方击球者 + >2000”判定；游戏规则本身会拦截禁区内弹反尝试（不产生 atk 触球），故实机回放不会把禁区尝试记成弹反。若未来/测试回放附带设置则自动启用严格禁区判定（报告注明 `zone_source` 与模型假设：每队 3 槽、`ground_size=900×court_size_factor`；自定义后排人数/地图旋转等几何未完整建模，属近似）。
+- **报告措辞**：`快弹反` 统一为 `弹反`（0.73.0/0.73.1 也可 1500–2000）；`HANDLING_CN`/`_handling_brief`/派生标签/建议新增禁区一触攻类别（不与生涯“弹反爱好者”直接比较）；Markdown/HTML/BBCode/纯文本四端均带版本化弹反口径与缺口；`BA_REPORT_VERSION`/`BA_REPLAY ANALYZER_VERSION` 升 0.3.2。
+- 实时 HUD/引擎实时路径/回放解说默认/0.3.1 关闭态性能修复均不变；`ba_engine` 仅在离线采集多记 `offline_prev_shooter_key`/球员 `pos`/来球归属。
+
+### 验证（真实 0.73.1 Steam + 恢复源 0.73.2）
+
+- **真实 Steam 0.73.1**：`_ba_engine_test_probe.gd` **57/0**、`_ba_hud_probe.gd` **68/0**（`game=0.73.1`）。旧回放 `replay_20261222_144633.bin`（0.72.10）重跑分析正常（2399ms），`first_handling/first_total/first_fast/first_parry_fast` 与 0.2.0 基线 **0 差异**；报告新增旧版口径 gap。
+- **恢复源 0.73.2 PC 测试副本**（`_ba_0732_pc_test`，Godot 4.6 headless `res://tools/match_settings_probe.tscn`）：**282 PASS / 全部通过**，含原生 `is_parry_ball`（对方高速扣球 true、己方/低速/等于2000/无击球者 false）、`is_in_no_parry_zone` 正负禁区网前/底线 10%/30% 与两队、`on_atk_enter` 禁区内不触发扣球力/不改球速状态、离开禁区后正常触发。
+- **BA 合成长度/边界探针**（`_ba_parry_0732_probe.gd`，真实 Godot 4.6 游戏环境运行，51 项）：0.73.2 速度 2500 正常弹反；速度 2500 在禁区（20%：x=90/179.9；-20%：810/720.1；100%：899；court×1.2：180<216）→ `atk_first_no_parry`；边界 x=180/720/900、court×1.2 x=270 不禁区 → parry；速度 2000 严格不算弹反、2000.1 算；1500/1700/1500–2000 在 0.73.2 不弹反；同队击球者不算弹反；设置可从 meta 或 packet 读取；0.73.1 速度 1500 不算、1500.1/1700/1800（即使带 0.73.2 禁区设置也忽略）/1999.9/2000/2500 算弹反；0.73.0 1700 算弹反；0.72.10 legacy 1700 不算/2500 算；Markdown/HTML/BBCode/plain 均含 `禁区内一触攻（非弹反）` 或对应缺口、规则文案。**51/0**。
+- **0.73.2 静态依赖**：恢复源全树检查 BA 依赖的 32+ 符号（`Game.version=0.73.2`、`on_perfect_block_result`、`is_typing`、`message_typing_left`、ReplayPlayer/ReplayBar、`PARRY_MIN_BALL_SPEED`、`is_parry_ball`、`is_parry_forbidden`、`is_in_no_parry_zone`、`no_parry_zone_percent`、`UiNoParryZone` 等）全部存在（`0732_static_audit.json`）。
+- **限制**：Steam 当前为 0.73.1，无 0.73.2 可运行完整游戏/无 0.73.1–0.73.2 实机回放文件；0.73.1/0.73.2 弹反由恢复源原生探针 + 等价合成回放/快照覆盖，非真机录制回放；Android 真机未测；0.73.x `.bin` 不含 `match_settings`，禁区复核依赖“附带设置”或游戏自身拦截；`ground_size=900×court_size_factor`/3 槽/地图未旋转为近似假设；未新增空摘/完美拦网专题统计。
+
 ## 0.3.1 — 2026-12-23（hotfix：关闭实时解说后真正停用；真实 Steam 0.73.0 复核）
 
 > 用户反馈 Android 0.73 真机托管房关掉实时解说后仍严重卡顿、且该局无回放。0.3.1 只做关闭态零开销与 0.73 实机复核/收尾，**仍不做空摘/弹反/完美拦网统计**。
