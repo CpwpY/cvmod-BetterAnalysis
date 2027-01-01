@@ -1,8 +1,8 @@
 {
   "mod_name": "BetterAnalysis",
   "display_name": "比赛解说与赛后分析",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "author": "CPY",
-  "description": "比赛解说与赛后分析（BetterAnalysis）0.4.1：模板全量返工（22事件×18条×2口吻独立句子，无固定前缀×核心），固定激情+轻松（7:3）解说；报告含弹反、完美拦网、救起完美拦网分析。纯本地，不联网、无需 API key。",
+  "description": "比赛解说与赛后分析（BetterAnalysis）0.4.2：模板全量返工并完成 E18/E20/代词定点修补（22事件×18条×2口吻独立句子，无固定前缀×核心），固定激情+轻松（7:3）解说；报告含弹反、完美拦网、救起完美拦网分析。纯本地，不联网、无需 API key。",
   "aux_script": "BetterAnalysis.gd"
 }
