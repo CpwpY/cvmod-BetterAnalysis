@@ -1,5 +1,32 @@
 # BetterAnalysis 更新日志
 
+## 0.4.0 — 2027-01-02（分析专项因素 + 固定激情+轻松 7:3 + E21/E22/E23 + 792 条模板）
+
+### 分析（`ba_replay.gd` / `ba_report.gd`，`ANALYZER_VERSION`/`REPORT_VERSION = 0.4.0`）
+
+- 新增 `special_factors`（schema `ba_special_factors/1`）：`parry`、`perfect_block`、`perfect_block_saves`，各含全局/分队/分段/真人及缺口/口径。
+- 弹反：沿用版本化口径（0.73.2+ 对方击球者且 >2000 与禁区处理；0.73.0/0.73.1 >1500；旧回放 legacy），统计一触攻球 `parry_n`、可判一触/一触攻球占比、回合胜负、未对应；旧 `first_handling` 字段与 0.2.0 基线逐项一致。
+- 完美拦网触球：记录 +1/−1/尝试/成功率、PB 直接拦网得分、被对方救起、本方续防、救起后救方/PB 方最终得分、无法对应等；+1 时机命中 ≠ 拦网得分；成功事件与同队同人 block 触球按 `[frame−24, frame+2]` 最近匹配；旧回放/缺字段全部 null，不补 0。
+- 救起完美拦网：PB 成功触球后紧邻下一触归对方 → 记该触球者救起；给出触球类型、最终归属、`saved_rate`/`save_share`、`saves_unattributed`；为 `touches+perfectBlock` 序列推断，非官方字段，不区分补防/主动/被动，救起≠得分。
+- 报告 MD/HTML/BBCode/纯文本四端新增 `4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网`（全队/真人/相关非真人段 + 分母/缺口/定义）；“完美拦网成功(E11)”改为“完美拦网触球(E11，时机命中≠拦网得分)”；删除长回合相关标签/筛选/说明。
+- 报告口吻固定为“激情+轻松（7:3）”：`TONE_LABEL_FIXED` 替换旧 `TONE_CN`，`_tone_label` 对 pro/data/mixed/hype/light/空一律返回固定标签；MD/HTML/BBCode/纯文本横幅不再出现“仅解说/可选/专业/数据/mixed”措辞。
+- 真实 0.73.1 `replay_20270102_041614.bin` 实测：弹反 69/340=20.3%（攻球占比 69/106=65.1%，胜33/负36）；PB +1 82/−1 74/尝试156/成功率52.6%，直接拦网得分38、被救起33（40.2%）、本方续防11；CPY 70/51/121=57.9%（直接37/被救23/续防10），xinyi 12/23/35=34.3%（1/10/1）；救起33=40.2%，救方最终13/PB方20/未对应0，dig20/atk_first13；旧 144633、235055 回归通过（105/0）。
+
+### 实时与回放（`ba_engine.gd` / `BetterAnalysis.gd` / `ba_templates.gd`）
+
+- 口吻只保留 `hype`/`light`，固定 7:3（引擎 `_tone_for` 精确 10 句周期 `H,H,H,L,H,H,L,H,H,L`；回放 cues 按收录句序独立 7:3）；删除设置页口吻/浓度控件，仅留固定说明；`DEFAULT_CONFIG` 删除 `tone_mode`/`mix_light_ratio`/`long_rally_touches`；旧配置自动忽略旧键，其余兼容项保留；旧 `pro/data/mixed/空` 归一。
+- 新增 E21 打手出界（P1/rank6.5/dur3.2s/force_ai_prefix=true/POINT_EVENTS）、E22 拦网触球没拦住队友保护（P2/rank2/dur3.0s/force_ai_prefix=false/非 POINT_EVENTS/回放逐球纳入）、E23 没拦住界内落本方半场攻方得分（P1/rank6.5/dur3.2s/force_ai_prefix=true/POINT_EVENTS）；ctx 按 lead 契约同时提供攻手/球员/拦网人/队名/对方/比分等。
+- E08 收窄为拦网触球后下一触归攻方；E22 接管归拦网方；E21/E23 接管死球且拦网为最后一触、攻方得分；E10 仍为拦网方直接得分；允许同一回合先前 E08/E22 后，最终拦网触球再触发 E21/E23（E08/E22 每回合最多一条）。
+- E11 语义中性化（“完美拦网触球/时机命中”，模板禁用成功/拦死/得分/拿分/封了回去/拿下/稳了/掌握回合主动权）；E12 开关文案改“完美拦网未触发”；E19 与“长回合/8 拍/长回合拍数”从事件、配置、回放节奏标签、报告全部清理。
+- `ba_templates.gd` 由 `_ba_build_templates_040.py` 生成：TONES h/l、TONES_CN 激情/轻松、22 事件 × 18 条/口吻 × 2 = 792 条主模板（792 唯一）+ SAFE 44 + GENERIC 2；每事件每口吻 6 核心句 × 3 开场白；占位符白名单逐事件审计；E09/E15 不含球员名；审计 0 错误。审核稿 v0.4 另存，旧审核稿保留。
+- 真实 041614 新引擎离线记录 218 条（E11 82、E10 43、E08 35、E13 19、E07 20、E22 4、E09 3、E16 3、E18 3、E23 1、E02 1、GEN 1）；E23=rally83 `block_fail_own`；E21 本场 0。实播 cues 183 条仅 hype/light，前 10 条即固定 7:3 序列。
+
+### 测试与发布
+
+- 真实 Steam 0.73.1 探针：分析专项 105/0、parry 51/0、新引擎 26/0、旧引擎更新后 57/0、HUD 68/0、设置 39/0、回放实播 36/0；HTML 4.5 专节 Edge headless 截图人工复核；0.4.0 封面重绘；旧 0.3.2 源/zip 归档保留；上架与镜像核对见 0.4.0 发布日志与 `BetterAnalysis_0.4.0_evidence/upload/upload_result.json`。
+- 限制：Steam 当前 0.73.1，0.73.2 兼容基于恢复源口径与合成探针；Android 真机未测；PC 实机/回放验证全部在隔离 appdata 副本中，不修改真实存档/`player_db`/回放源。
+
+
 ## 0.3.2 — 2026-12-31（《赛博排球》0.73.2 弹反规则适配；兼容 0.73.1）
 
 ### 0.73.2 变化（对照恢复源 `cybervolley0731` / `cybervolley0732`）
