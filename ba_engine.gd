@@ -2,9 +2,8 @@ extends RefCounted
 ## BetterAnalysis pure event/template engine (no Game dependencies; fed by live tap or tests).
 ## Implements v0.4 naming rules + review v0.3 templates/priorities.
 
-const TONES := ["pro", "hype", "data", "light"]
-const KEY_EVENTS := {"E02": true, "E11": true, "E15": true, "E16": true, "E17": true, "E18": true}
-const POINT_EVENTS := {"E02": true, "E03": true, "E05": true, "E07": true, "E09": true, "E10": true, "E13": true, "E14": true, "E15": true, "E16": true, "E17": true, "E18": true}
+const TONES := ["hype", "light"]
+const POINT_EVENTS := {"E02": true, "E03": true, "E05": true, "E07": true, "E09": true, "E10": true, "E13": true, "E14": true, "E15": true, "E16": true, "E17": true, "E18": true, "E21": true, "E23": true}
 const PERSON_KEYS := ["球员名", "发球人名", "接球人名", "二传名", "攻手名", "拦网人名", "对方攻手名", "上场球员名"]
 const STAT_KEYS := ["本场扣球得分", "本场拦网得分", "本场得分"]
 const EV_META := {
@@ -26,8 +25,10 @@ const EV_META := {
 	"E16": {"prio": 0, "dur": 3.6},
 	"E17": {"prio": 2, "dur": 3.0},
 	"E18": {"prio": 0, "dur": 4.0},
-	"E19": {"prio": 2, "dur": 2.8},
 	"E20": {"prio": 3, "dur": 3.0},
+	"E21": {"prio": 1, "dur": 3.2},
+	"E22": {"prio": 2, "dur": 3.0},
+	"E23": {"prio": 1, "dur": 3.2},
 }
 
 var T: Dictionary = {}
@@ -43,7 +44,7 @@ var _seq: int = 0
 var _history: Array = []
 var _max_history: int = 240
 var _variant_idx: Dictionary = {}
-var _light_acc: float = 0.0
+var _tone_step: int = 0
 var _now: int = 0
 var _last_snap: Dictionary = {}
 
@@ -68,7 +69,6 @@ var _last_non_tied_leader: int = 0
 var _point_counter: int = 0
 var _e17_last_point: int = -99
 var _process_used: bool = false
-var _long_rally_fired: bool = false
 var _pending_block: Dictionary = {}
 var _block_event_fired: bool = false
 
@@ -161,7 +161,7 @@ func reset() -> void:
 	_last_non_tied_leader = 0
 	_point_counter = 0
 	_e17_last_point = -99
-	_light_acc = 0.0
+	_tone_step = 0
 	_pending_inc = {1: {"ace": 0, "shoot": 0, "block": 0}, 2: {"ace": 0, "shoot": 0, "block": 0}}
 	_pending_attr = {1: {"ace": [], "shoot": [], "block": []}, 2: {"ace": [], "shoot": [], "block": []}}
 	_pending_landing = ""
@@ -185,7 +185,6 @@ func _clear_rally(clear_touches: bool = true) -> void:
 		_poss_touches = {1: [], 2: []}
 	_rally_fresh = false
 	_process_used = false
-	_long_rally_fired = false
 	_pending_block = {}
 	_block_event_fired = false
 	for tid in [1, 2]:
@@ -315,7 +314,7 @@ func _base_ctx(snap: Dictionary, main_team: int, actors: Dictionary) -> Dictiona
 		"team_score": {"score": sm, "total": ttm}, "other_score": {"score": so, "total": tto},
 		"比分": _score_text(snap, s1, s2), "局分": _score_text(snap, tot1, tot2),
 		"分差": str(absi(sm - so)), "本局目标分": str(target),
-		"连续得分": str(_streak_count), "长回合拍数": str(_touches.size()),
+		"连续得分": str(_streak_count),
 		"落点": _pending_landing if _pending_landing != "" else "对方半场",
 		"target": target, "snap": snap, "force_ai_prefix": false,
 	}
@@ -394,9 +393,6 @@ func _slot_value(name: String, ctx: Dictionary, actors: Dictionary, stats: Dicti
 		"落点":
 			slots[name] = str(ctx.get("落点", "对方半场"))
 			return true
-		"长回合拍数":
-			slots[name] = str(ctx.get("长回合拍数", "8"))
-			return true
 	for k in PERSON_KEYS:
 		if name == k:
 			var resolved_map = ctx.get("resolved_actors", {})
@@ -456,21 +452,11 @@ func _render_template(tmpl: String, ctx: Dictionary) -> String:
 		return ""
 	return result
 
-func _tone_for(event_id: String) -> String:
-	var mode := get_cfg_str("tone_mode", "mixed")
-	if mode in TONES:
-		return mode
-	# mixed = professional + light (default), key events get more energetic phrasing
-	if KEY_EVENTS.has(event_id):
-		return "hype"
-	var ratio := clampf(get_cfg_float("mix_light_ratio", 0.25), 0.0, 0.5)
-	if ratio <= 0.0001:
-		return "pro"
-	_light_acc += ratio
-	if _light_acc >= 1.0 - 0.000001:
-		_light_acc -= 1.0
-		return "light"
-	return "pro"
+func _tone_for(_event_id: String) -> String:
+	# 0.4.0 fixed 70% hype / 30% light, independent of event/config. Sequence per 10 calls:
+	# H,H,H,L,H,H,L,H,H,L (any 10 consecutive calls contain exactly 7 hype + 3 light).
+	_tone_step = (_tone_step + 3) % 10
+	return "light" if _tone_step < 3 else "hype"
 
 func _event_allowed(event_id: String, prio: int) -> bool:
 	var tier := get_cfg_str("frequency_tier", "many")
@@ -721,7 +707,7 @@ func _prime_from(snap: Dictionary) -> void:
 	elif sm2 > sm1:
 		_last_non_tied_leader = 2
 	_clear_rally(true)
-	_light_acc = 0.0
+	_tone_step = 0
 
 func _ball_key(v: Variant) -> String:
 	if v is Array and v.size() >= 2:
@@ -869,7 +855,6 @@ func _start_rally(snap: Dictionary, now: int, emit: bool, actor: Dictionary, ser
 	_touches = []
 	_poss_touches = {1: [], 2: []}
 	_process_used = false
-	_long_rally_fired = false
 	_pending_block = {}
 	_block_event_fired = false
 	_rally_fresh = true
@@ -893,24 +878,19 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 	var shooter_key := _ball_key(b.get("shooter", []))
 	var is_serve := bool(b.get("is_service", false)) and key == _ball_key(b.get("servicer", []))
 	var is_attack := (not is_serve) and shooter_key == key
-	var rec := {"actor": actor, "team": team, "slot": int(actor["slot"]), "key": key, "is_attack": is_attack, "is_serve": is_serve, "frame": now, "block": (int(b.get("state", -1)) == 1)}
+	var rec := {"actor": actor, "team": team, "slot": int(actor["slot"]), "key": key, "is_attack": is_attack, "is_serve": is_serve, "frame": now, "block": (int(b.get("state", -1)) == 1) or int(b.get("hit_times", -1)) == 0}
 	# previous touch marking
 	if _touches.size() > 0:
 		var prev: Dictionary = _touches[_touches.size() - 1]
 		if not bool(prev.get("is_serve", false)) and shooter_key == str(prev.get("key", "")):
 			_mark_touch_attack(prev)
-	# E08 block detection: opponent touches after an attack
-	if _touches.size() > 0 and not _block_event_fired:
+	# Block-touch detection: opponent touches after an attack and the touch is a block touch (state==1 or hit_times==0).
+	# Only establish a pending block if none is pending; a block touch classified as attack must not overwrite it.
+	if _touches.size() > 0 and _pending_block.is_empty():
 		var prev2: Dictionary = _touches[_touches.size() - 1]
 		if bool(prev2.get("is_attack", false)) and int(prev2.get("team", 0)) != team:
-			var block_touch: bool = bool(rec.get("block", false)) or int(b.get("hit_times", -1)) == 0
-			if block_touch:
+			if bool(rec.get("block", false)):
 				_pending_block = {"attack": prev2, "block": rec}
-	# E08 rally continued after a block touch -> next touch
-	if not _pending_block.is_empty() and _touches.size() > 0:
-		var last_was_block: bool = is_same(_pending_block.get("block", {}), _touches[_touches.size() - 1])
-		if last_was_block and not block_event_fired_same(rec):
-			pass
 	_touches.append(rec)
 	_offline_add_touch(rec, b, snap)
 	var poss: Array = _poss_touches.get(team, [])
@@ -931,33 +911,36 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 				if text4 != "":
 					_process_used = true
 					_deliver_event("rally", "E04", ctx4, 3, tone4, text4, now)
-	# E08: if previous touch was the block touch and now rally continues, emit E08 once
-	if not _pending_block.is_empty() and not _block_event_fired:
+	# First touch after a block touch (if any): blocker's own team -> E22 (protected/continued on blocker side);
+	# attacking team -> E08 (ball came back to attacker side). Each rally emits at most one of these.
+	if not _pending_block.is_empty():
 		var blk: Dictionary = _pending_block.get("block", {})
 		if _touches.size() >= 2 and is_same(_touches[_touches.size() - 2], blk):
+			var block_followup_done := _block_event_fired
 			_block_event_fired = true
 			var atk_rec: Dictionary = _pending_block.get("attack", {})
 			_pending_block = {}
-			if emit and _event_allowed("E08", 2):
-				var ctx8 := _base_ctx(snap, int(atk_rec.get("team", team)), {"攻手名": atk_rec["actor"], "拦网人名": blk["actor"]})
-				ctx8["force_ai_prefix"] = true
-				var tone8 := _tone_for("E08")
-				var text8 := _render_event("E08", ctx8, tone8)
-				if text8 != "":
-					_deliver_event("rally", "E08", ctx8, 2, tone8, text8, now)
+			if block_followup_done:
+				pass
+			elif team == int(blk.get("team", 0)):
+				if emit and _event_allowed("E22", 2):
+					var ctx22 := _base_ctx(snap, team, {"拦网人名": blk["actor"], "接球人名": actor, "球员名": actor})
+					_ctx_scores(snap, ctx22, team)
+					ctx22["force_ai_prefix"] = false
+					var tone22 := _tone_for("E22")
+					var text22 := _render_event("E22", ctx22, tone22)
+					if text22 != "":
+						_deliver_event("rally", "E22", ctx22, 2, tone22, text22, now)
+			else:
+				if emit and _event_allowed("E08", 2):
+					var ctx8 := _base_ctx(snap, int(atk_rec.get("team", team)), {"攻手名": atk_rec["actor"], "拦网人名": blk["actor"]})
+					ctx8["force_ai_prefix"] = true
+					var tone8 := _tone_for("E08")
+					var text8 := _render_event("E08", ctx8, tone8)
+					if text8 != "":
+						_deliver_event("rally", "E08", ctx8, 2, tone8, text8, now)
 	# E06 check after marking attack
 	_check_e06(snap, now, emit)
-	# E19 long rally threshold
-	if emit and not _long_rally_fired and _touches.size() >= 8 and _event_allowed("E19", 2) and _rally_fresh:
-		_long_rally_fired = true
-		var ctx19 := _base_ctx(snap, team, {})
-		var tone19 := _tone_for("E19")
-		var text19 := _render_event("E19", ctx19, tone19)
-		if text19 != "":
-			_deliver_event("rally", "E19", ctx19, 2, tone19, text19, now)
-
-func block_event_fired_same(_rec: Dictionary) -> bool:
-	return false
 
 func _check_e06(snap: Dictionary, now: int, emit: bool) -> void:
 	if _process_used or not emit or _touches.is_empty():
@@ -1040,6 +1023,45 @@ func _emit_single(event_id: String, ctx: Dictionary, now: int, emit: bool) -> vo
 		return
 	_deliver_event("rally", event_id, ctx, prio, tone, text, now)
 
+func _block_outcome_type(win_team: int) -> String:
+	# Dead ball with no touch after a block touch, won by the attacking side:
+	# ball out of bounds -> block_out (E21); in-bounds on the blocker's own court -> block_fail_own (E23).
+	if _pending_block.is_empty() or _touches.is_empty():
+		return ""
+	var blk: Dictionary = _pending_block.get("block", {})
+	if blk.is_empty() or not is_same(_touches[_touches.size() - 1], blk):
+		return ""
+	var blk_team := int(blk.get("team", 0))
+	if blk_team == 0 or win_team == blk_team:
+		return ""
+	if int(_pending_block.get("attack", {}).get("team", 0)) != win_team:
+		return ""
+	return "block_fail_own" if _pending_fall_in else "block_out"
+
+func _block_winner_candidate(win_team: int, snap: Dictionary) -> Dictionary:
+	var outcome := _block_outcome_type(win_team)
+	if outcome == "":
+		return {}
+	var blk: Dictionary = _pending_block.get("block", {})
+	var blk_actor = blk.get("actor", {})
+	if not (blk_actor is Dictionary) or blk_actor.is_empty():
+		return {}
+	# Last attack of the scoring side in this rally (only this one; if it has no actor, give up instead of falling back).
+	var atk_actor: Dictionary = {}
+	for i in range(_touches.size() - 1, -1, -1):
+		var t: Dictionary = _touches[i]
+		if int(t.get("team", 0)) == win_team and bool(t.get("is_attack", false)):
+			var a = t.get("actor", {})
+			if a is Dictionary and not a.is_empty():
+				atk_actor = a
+			break
+	if atk_actor.is_empty():
+		return {}
+	var ctx := _base_ctx(snap, win_team, {"攻手名": atk_actor, "球员名": atk_actor, "拦网人名": blk_actor})
+	_ctx_scores(snap, ctx, win_team)
+	ctx["force_ai_prefix"] = true
+	return {"event": ("E21" if outcome == "block_out" else "E23"), "ctx": ctx, "priority": 1, "rank": 6.5}
+
 func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> void:
 	_point_counter += 1
 	var loser := 3 - win_team
@@ -1073,6 +1095,7 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 	var block_attr: Array = _pending_attr[win_team]["block"]
 	var shoot_attr: Array = _pending_attr[win_team]["shoot"]
 	var cands: Array = []
+	var block_outcome := ""
 	# --- score event candidate ---
 	if ace_n > 0:
 		var srv_actor: Dictionary = ace_attr[ace_attr.size() - 1] if ace_attr.size() > 0 else {}
@@ -1140,6 +1163,13 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 				classified = true
 		if not classified:
 			cands.append({"event": "GEN", "ctx": _base_ctx(snap, win_team, {}), "priority": 2, "rank": 3})
+	# Block touch was the last touch (no next touch) and attacking side won: E21 (out) / E23 (in-bounds on blocker court).
+	# E10 already covers the case where the winning side is the blocking side; here only the attacking winner can match.
+	if block_n == 0:
+		var cand_blk := _block_winner_candidate(win_team, snap)
+		if not cand_blk.is_empty():
+			block_outcome = "block_out" if str(cand_blk.get("event", "")) == "E21" else "block_fail_own"
+			cands.append(cand_blk)
 	# --- streak / tie / lead / set point / late key candidates ---
 	if _streak_count >= 2:
 		var ctx13 := _base_ctx(snap, win_team, {})
@@ -1204,7 +1234,7 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 			"kind": kind, "ace_n": ace_n, "block_n": block_n, "shoot_n": shoot_n,
 			"scorer": scorer.duplicate(true), "touch_start": t_start, "touch_end": t_end,
 			"streak": _streak_count, "target": target, "landing": _pending_landing,
-			"fall_in": _pending_fall_in, "is_set_ending": false,
+			"fall_in": _pending_fall_in, "is_set_ending": false, "block_outcome": block_outcome,
 		}
 	# Clear pending counters/rally after building candidates
 	for tid in [1, 2]:
@@ -1235,11 +1265,16 @@ func _best_scoring_actor(win_team: int, ace_attr: Array, block_attr: Array, shoo
 func _show_best_main(cands: Array, snap: Dictionary, now: int, emit: bool) -> void:
 	if not emit:
 		return
+	for _ci in range(cands.size()):
+		cands[_ci]["_ord"] = _ci
 	var sorted := cands.duplicate(true)
 	sorted.sort_custom(func(a, b):
 		if int(a.get("priority", 9)) != int(b.get("priority", 9)):
 			return int(a.get("priority", 9)) < int(b.get("priority", 9))
-		return int(a.get("rank", 0)) > int(b.get("rank", 0))
+		var ra := float(a.get("rank", 0.0)); var rb := float(b.get("rank", 0.0))
+		if ra != rb:
+			return ra > rb
+		return int(a.get("_ord", 0)) < int(b.get("_ord", 0))
 	)
 	for c in sorted:
 		var ev := str(c.get("event", ""))
@@ -1268,6 +1303,7 @@ func _show_best_main(cands: Array, snap: Dictionary, now: int, emit: bool) -> vo
 		return
 
 func perfect_block_event(team: int, slot: int, success: bool, now_ms: int, allow_display: bool) -> Dictionary:
+	# E11 = perfect-block TIMING touch (perfectBlock +1), NOT a block score/kill; E12 = failed timing attempt.
 	_now = now_ms
 	if not allow_display or not _primed:
 		return {}
@@ -1392,6 +1428,7 @@ func _observe_impl(snap: Dictionary, now_ms: int, allow_display: bool) -> Dictio
 				"scorer": scorer18.duplicate(true), "touch_start": t_start18, "touch_end": t_end18,
 				"streak": _streak_count, "target": int(snap.get("target", 25)),
 				"landing": _pending_landing, "fall_in": _pending_fall_in, "is_set_ending": true,
+				"block_outcome": _block_outcome_type(winner),
 				"main_event": "E18", "main_priority": 0, "main_text": text18o,
 			}
 			offline_points.append(point18)
