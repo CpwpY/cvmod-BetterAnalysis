@@ -4,7 +4,7 @@ extends Node
 ## v0.1.0 P0：实时局面解说字幕 HUD + 设置保持。P2 BYOK/TTS 仅预留、默认关闭。
 
 const TAG := "[BetterAnalysis]"
-const VERSION := "0.3.2"
+const VERSION := "0.4.0"
 const CONFIG_PATH := "user://BetterAnalysis.json"
 const REPORT_DIR := "user://BetterAnalysis/reports"
 const SETTINGS_PAGE := "显示"
@@ -14,8 +14,6 @@ const HUD_MIN_GAP := 140.0
 
 const DEFAULT_CONFIG := {
 	"enabled": true,
-	"tone_mode": "mixed",
-	"mix_light_ratio": 0.25,
 	"frequency_tier": "many",
 	"show_perfect_block_fail": false,
 	"show_roster_change": false,
@@ -26,19 +24,17 @@ const DEFAULT_CONFIG := {
 	"offset_y": 0.0,
 	"duration_scale": 1.0,
 	"tts_enabled": false,
-	"long_rally_touches": 8,
 	"replay_commentary_enabled": true,
 	"replay_rhythm": "ball",
 }
 
-const TONE_IDS := ["mixed", "pro", "hype", "data", "light"]
-const TONE_LABELS := ["混合（专业+轻松，默认）", "专业", "激情", "数据（手动切换）", "轻松"]
 const FREQ_IDS := ["low", "standard", "many"]
 const FREQ_LABELS := ["少（只关键分/局末）", "标准（每分一句+少量球中插播）", "多（默认）"]
 const DUR_IDS := [0.8, 1.0, 1.15]
 const DUR_LABELS := ["短（×0.8）", "标准（×1.0，默认）", "长（×1.15）"]
 const REPLAY_RHYTHM_IDS := ["ball", "key"]
-const REPLAY_RHYTHM_LABELS := ["逐球（每回合主句 + 长回合/完美拦网插播；≥3×只保留关键句）", "关键时刻（仅 P0/P1、长回合与完美拦网）"]
+const REPLAY_RHYTHM_LABELS := ["逐球（每回合主句 + 完美拦网触球/拦网后续插播；≥3×只保留关键句）", "关键时刻（仅 P0/P1 与完美拦网触球）"]
+const FIXED_TONE_LABEL := "激情+轻松（7:3）"
 const REPORT_PANEL_LAYER := 118
 
 var _booted := false
@@ -468,8 +464,6 @@ func _load_replay_assets() -> void:
 
 func _engine_cfg() -> Dictionary:
 	return {
-		"tone_mode": str(_cfg.get("tone_mode", "mixed")),
-		"mix_light_ratio": float(_cfg.get("mix_light_ratio", 0.25)),
 		"frequency_tier": str(_cfg.get("frequency_tier", "many")),
 		"show_perfect_block_fail": bool(_cfg.get("show_perfect_block_fail", false)),
 		"show_roster_change": bool(_cfg.get("show_roster_change", false)),
@@ -510,16 +504,12 @@ func _load_config() -> void:
 	_sanitize_config()
 
 func _sanitize_config() -> void:
-	if not (str(_cfg.get("tone_mode", "mixed")) in TONE_IDS):
-		_cfg["tone_mode"] = "mixed"
 	if not (str(_cfg.get("frequency_tier", "many")) in FREQ_IDS):
 		_cfg["frequency_tier"] = "many"
-	_cfg["mix_light_ratio"] = clampf(float(_cfg.get("mix_light_ratio", 0.25)), 0.0, 0.5)
 	_cfg["font_size"] = clampf(float(_cfg.get("font_size", 20.0)), 14.0, 28.0)
 	_cfg["opacity"] = clampf(float(_cfg.get("opacity", 0.30)), 0.10, 0.70)
 	_cfg["offset_y"] = clampf(float(_cfg.get("offset_y", 0.0)), -24.0, 24.0)
 	_cfg["duration_scale"] = clampf(float(_cfg.get("duration_scale", 1.0)), 0.8, 1.2)
-	_cfg["long_rally_touches"] = clampi(int(_cfg.get("long_rally_touches", 8)), 4, 20)
 	_cfg["tts_enabled"] = false  # reserved for a later release; never enabled in 0.1.0
 	_cfg["enabled"] = bool(_cfg.get("enabled", true))
 	_cfg["show_perfect_block_fail"] = bool(_cfg.get("show_perfect_block_fail", false))
@@ -992,12 +982,8 @@ func _build_replay_cues(analysis: Dictionary) -> Array:
 	var cues: Array = []
 	if _engine == null:
 		return cues
-	var cfg := _engine_cfg()
-	var tone_mode := str(cfg.get("tone_mode", "mixed"))
-	var rhythm := str(cfg.get("replay_rhythm", "ball"))
-	var ratio := clampf(float(cfg.get("mix_light_ratio", 0.25)), 0.0, 0.5)
-	var key_events := {"E02": true, "E11": true, "E15": true, "E16": true, "E17": true, "E18": true}
-	var light_acc := 0.0
+	var rhythm := str(_cfg.get("replay_rhythm", "ball"))
+	var tone_step := 0
 	var order := 0
 	for rec in analysis.get("records", []):
 		if not (rec is Dictionary):
@@ -1008,27 +994,15 @@ func _build_replay_cues(analysis: Dictionary) -> Array:
 		var include := false
 		if kind == "main":
 			include = (prio <= 1) if rhythm == "key" else true
-		elif ev == "E19" or ev == "E11":
+		elif ev == "E11":
 			include = true
-		elif rhythm == "ball" and (ev == "E01" or ev == "E04" or ev == "E06" or ev == "E12" or ev == "E20"):
+		elif rhythm == "ball" and (ev == "E01" or ev == "E04" or ev == "E06" or ev == "E12" or ev == "E20" or ev == "E22"):
 			include = true
 		if not include:
 			continue
-		var tone := "pro"
-		if tone_mode in ["pro", "hype", "data", "light"]:
-			tone = tone_mode
-		else:
-			if key_events.has(ev):
-				tone = "hype"
-			elif ratio <= 0.0001:
-				tone = "pro"
-			else:
-				light_acc += ratio
-				if light_acc >= 1.0 - 0.000001:
-					light_acc -= 1.0
-					tone = "light"
-				else:
-					tone = "pro"
+		# 0.4.0 fixed 70% hype / 30% light, same deterministic sequence as live engine (H,H,H,L,H,H,L,H,H,L).
+		tone_step = (tone_step + 3) % 10
+		var tone := "light" if tone_step < 3 else "hype"
 		var ctx = rec.get("ctx", {})
 		if not (ctx is Dictionary):
 			ctx = {}
@@ -1255,7 +1229,7 @@ func _make_report(analysis: Dictionary, source: String) -> Dictionary:
 	if _report_script == null:
 		return {}
 	var rb = _report_script.new(analysis, _style_snapshot)
-	var opts := {"tone_mode": str(_cfg.get("tone_mode", "mixed")), "rhythm": str(_cfg.get("replay_rhythm", "ball")), "generated_at": _now_stamp()}
+	var opts := {"rhythm": str(_cfg.get("replay_rhythm", "ball")), "generated_at": _now_stamp()}
 	var rep: Dictionary = rb.build(opts)
 	if rep is Dictionary:
 		rep["_source"] = source
@@ -1300,12 +1274,12 @@ func _save_report_files(rep: Dictionary) -> Dictionary:
 		return {}
 	DirAccess.make_dir_recursive_absolute(REPORT_DIR)
 	var ts := _timestamp_compact()
-	var base := "BetterAnalysis_%s_%s_%s" % [_safe_file_part(str(rep.get("replay", "replay"))), _safe_file_part(str(rep.get("tone_label", "混合"))), ts]
+	var base := "BetterAnalysis_%s_%s_%s" % [_safe_file_part(str(rep.get("replay", "replay"))), _safe_file_part(str(rep.get("tone_file_tag", "激情轻松7比3"))), ts]
 	var md_path := REPORT_DIR.path_join(base + ".md")
 	var html_path := REPORT_DIR.path_join(base + ".html")
 	var n := 2
 	while FileAccess.file_exists(md_path) or FileAccess.file_exists(html_path):
-		base = "BetterAnalysis_%s_%s_%s_%d" % [_safe_file_part(str(rep.get("replay", "replay"))), _safe_file_part(str(rep.get("tone_label", "混合"))), ts, n]
+		base = "BetterAnalysis_%s_%s_%s_%d" % [_safe_file_part(str(rep.get("replay", "replay"))), _safe_file_part(str(rep.get("tone_file_tag", "激情轻松7比3"))), ts, n]
 		md_path = REPORT_DIR.path_join(base + ".md")
 		html_path = REPORT_DIR.path_join(base + ".html")
 		n += 1
@@ -2215,7 +2189,7 @@ func _ensure_settings_ui() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.add_child(title)
 	_settings_nodes.append(title)
-	var hint_text := "本地纯模板实时字幕，不联网、无需 API key。默认混合（专业+轻松约3:1）、频率“多”；完美拦网失败、换人/入座、接起/防起、二传/组织四类默认关闭，过程句仅在“多”档且打开对应开关后生效。\n" + _platform_control_hint()
+	var hint_text := "本地纯模板实时字幕，不联网、无需 API key。解说口吻固定为激情+轻松（7:3，激情 70% / 轻松 30%，玩家不可自选）；默认频率“多”；完美拦网未触发、换人/入座、接起/防起、二传/组织四类默认关闭，过程句仅在“多”档且打开对应开关后生效。\n" + _platform_control_hint()
 	var hint := _label(hint_text, 14, Color(1, 1, 1, 0.70))
 	hint.name = "BetterAnalysis_Hint"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2228,15 +2202,17 @@ func _ensure_settings_ui() -> void:
 	cb_enable.button_pressed = bool(_cfg.get("enabled", true))
 	cb_enable.toggled.connect(func(v: bool) -> void: _ui_set("enabled", v))
 	_ui["enabled"] = cb_enable
-	# Tone
-	_make_option_block(page, "解说口吻", "BetterAnalysis_Tone", TONE_LABELS, "tone_mode", TONE_IDS, maxi(0, TONE_IDS.find(str(_cfg.get("tone_mode", "mixed")))))
-	# Mix concentration
-	var sl_mix := _make_slider_block(page, "混合轻松浓度（仅“混合”口吻生效）", "BetterAnalysis_MixRatio", 0.0, 0.5, 0.05, "mix_light_ratio")
-	sl_mix.value = float(_cfg.get("mix_light_ratio", 0.25))
+	# Fixed commentary tone (0.4.0): hype + light at 7:3, not user-selectable. No tone/mix controls.
+	var tone_note := _label("解说口吻：激情+轻松（7:3）——激情 70% / 轻松 30%，固定轮换，不提供口味选择。", 14, Color(1, 1, 1, 0.72))
+	tone_note.name = "BetterAnalysis_ToneFixed"
+	tone_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tone_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(tone_note)
+	_settings_nodes.append(tone_note)
 	# Frequency tier
 	_make_option_block(page, "实时频率档", "BetterAnalysis_Frequency", FREQ_LABELS, "frequency_tier", FREQ_IDS, maxi(0, FREQ_IDS.find(str(_cfg.get("frequency_tier", "many")))))
 	# Four default-off event switches
-	var cb_fail := _make_check(page, "BetterAnalysis_ShowPerfectBlockFail", "播放「完美拦网失败」句（E12，默认关）")
+	var cb_fail := _make_check(page, "BetterAnalysis_ShowPerfectBlockFail", "播放「完美拦网未触发」句（E12，默认关）")
 	cb_fail.button_pressed = bool(_cfg.get("show_perfect_block_fail", false))
 	cb_fail.toggled.connect(func(v: bool) -> void: _ui_set("show_perfect_block_fail", v))
 	_ui["show_perfect_block_fail"] = cb_fail
@@ -2324,12 +2300,8 @@ func _refresh_settings_ui() -> void:
 	_ui_guard = true
 	if _ui.has("enabled") and is_instance_valid(_ui["enabled"]):
 		_ui["enabled"].set_pressed_no_signal(bool(_cfg.get("enabled", true)))
-	if _ui.has("tone_mode") and is_instance_valid(_ui["tone_mode"]):
-		_ui["tone_mode"].select(maxi(0, TONE_IDS.find(str(_cfg.get("tone_mode", "mixed")))))
 	if _ui.has("frequency_tier") and is_instance_valid(_ui["frequency_tier"]):
 		_ui["frequency_tier"].select(maxi(0, FREQ_IDS.find(str(_cfg.get("frequency_tier", "many")))))
-	if _ui.has("mix_light_ratio") and is_instance_valid(_ui["mix_light_ratio"]):
-		_ui["mix_light_ratio"].set_value_no_signal(float(_cfg.get("mix_light_ratio", 0.25)))
 	if _ui.has("font_size") and is_instance_valid(_ui["font_size"]):
 		_ui["font_size"].set_value_no_signal(float(_cfg.get("font_size", 20.0)))
 	if _ui.has("opacity") and is_instance_valid(_ui["opacity"]):
@@ -2356,13 +2328,6 @@ func _refresh_settings_ui() -> void:
 	_ui_guard = false
 
 func _update_settings_labels() -> void:
-	var r := float(_cfg.get("mix_light_ratio", 0.25))
-	if _ui.has("mix_light_ratio_label") and is_instance_valid(_ui["mix_light_ratio_label"]):
-		if r <= 0.001:
-			_ui["mix_light_ratio_label"].text = "纯专业（不穿插轻松）"
-		else:
-			var every := int(round(1.0 / r))
-			_ui["mix_light_ratio_label"].text = "%d%%（约每 %d 句 1 句轻松）" % [int(round(r * 100.0)), every]
 	if _ui.has("font_size_label") and is_instance_valid(_ui["font_size_label"]):
 		_ui["font_size_label"].text = "%d" % int(round(float(_cfg.get("font_size", 20.0))))
 	if _ui.has("opacity_label") and is_instance_valid(_ui["opacity_label"]):
@@ -2801,7 +2766,7 @@ func _panel_render_current() -> void:
 	if paths is Dictionary and str(paths.get("md", "")) != "":
 		saved_txt = " ｜ 已保存：%s（同名 .html）" % str(paths["md"])
 	if is_instance_valid(_panel_status):
-		_panel_status.text = "报告：%s ｜ 口吻：%s（仅解说文案） ｜ 节奏：%s%s" % [src_txt, str(rep.get("tone_label", "混合")), ("逐球" if str(rep.get("rhythm", "ball")) == "ball" else "关键时刻"), saved_txt]
+		_panel_status.text = "报告：%s ｜ 口吻：%s ｜ 节奏：%s%s" % [src_txt, FIXED_TONE_LABEL, ("逐球" if str(rep.get("rhythm", "ball")) == "ball" else "关键时刻"), saved_txt]
 	_update_panel_buttons()
 
 func _escape_bb_text(s: String) -> String:
