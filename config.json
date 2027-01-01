@@ -1,8 +1,8 @@
 {
   "mod_name": "BetterAnalysis",
   "display_name": "比赛解说与赛后分析",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "author": "CPY",
-  "description": "比赛解说与赛后分析（BetterAnalysis）0.3.2：适配 0.73.2 弹反与禁区规则，兼容 0.73.1；纯本地模板/数据，不联网、无需 API key。",
+  "description": "比赛解说与赛后分析（BetterAnalysis）0.4.0：固定激情+轻松（7:3）解说，新增打手出界/拦网未拦住后续文案；报告新增弹反、完美拦网、救起完美拦网分析。纯本地，不联网、无需 API key。",
   "aux_script": "BetterAnalysis.gd"
 }
