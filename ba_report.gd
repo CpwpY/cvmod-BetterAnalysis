@@ -2,10 +2,10 @@ extends RefCounted
 ## BetterAnalysis report builder (pure): Markdown, self-contained HTML (inline CSS/SVG), in-game BBCode.
 ## All numbers come from ba_replay.gd analysis; style tags come read-only from style_snapshot.json (player_db snapshot).
 
-const REPORT_VERSION := "0.3.2"
+const REPORT_VERSION := "0.4.0"
 const DIM_LABEL := {"first_touch": "一触处理", "attack_type": "攻球类型", "landing": "落点倾向", "tempo": "节奏", "hit_position": "击球点", "second_touch": "二传/第二触", "speed": "球速"}
 const DIM_ORDER := ["first_touch", "attack_type", "landing", "tempo", "hit_position", "second_touch", "speed"]
-const TONE_CN := {"mixed": "混合", "pro": "专业", "hype": "激情", "data": "数据", "light": "轻松"}
+const TONE_LABEL_FIXED := "激情+轻松（7:3）"
 const HANDLING_CN := {"block": "拦网触球", "parry": "弹反", "atk_first_slow": "慢一触攻", "atk_first_no_parry": "禁区内一触攻（非弹反）", "active_air": "主动空中摘球", "active_ground": "主动地面摘球", "passive": "被动接球", "unknown": "未知（dig 不可信）", "defend": "站定防守", "body": "身体挡球"}
 const ZONE_CN := {"front": "前场（网底）", "mid": "中场", "back": "后场"}
 const ATK_CLASS_CN := {"Normal": "平扣(Normal)", "Kill": "钉地板(Kill)", "HighPass": "高过(HighPass)", "HighUnPass": "高过未过(HighUnPass)", "CustomAngle": "派生角度(CustomAngle)", "Unknown": "未知(Unknown)"}
@@ -65,8 +65,9 @@ func _mmss(ms_or_s: float, is_ms: bool = true) -> String:
 func _frames_sec(frames: int) -> String:
 	return "%.1fs" % (float(frames) / 60.0)
 
-func _tone_label(tone: String) -> String:
-	return str(TONE_CN.get(tone, tone))
+func _tone_label(_tone: String) -> String:
+	# 0.4.0: commentary has only hype+light at fixed 7:3; normalize any legacy/analysis/config tone label.
+	return TONE_LABEL_FIXED
 
 func _now_iso() -> String:
 	var d := Time.get_datetime_dict_from_system()
@@ -456,11 +457,11 @@ func _build_suggestions(rows_by_human: Dictionary) -> Array:
 	var cards: Array = []
 	var summary: Dictionary = A["summary"]
 	var q: Dictionary = A["quality"]
-	var tone := str(OPT.get("tone_mode", "mixed"))
+	var tone := TONE_LABEL_FIXED  # fixed 0.4.0 commentary tone; not user-selectable
 	if not bool(q.get("has_humans", false)):
 		cards.append({
 			"category": "复盘范围", "title": "先按 AI/训练录像复盘，不贴真人风格标签",
-			"text": "本场未发现 seat=1 且有显示名的真人球员，共重建 %d 个回合。可直接看逐球时间轴、长回合与 AI 直接得分构成（扣球 %d / 拦网 %d / ACE %d / 其他未细分 %d）；不要用本场给任何真人贴标签。" % [int(summary.get("points_total", 0)), _sum_kind(0), _sum_kind(1), _sum_kind(2), _sum_kind(3)],
+			"text": "本场未发现 seat=1 且有显示名的真人球员，共重建 %d 个回合。可直接看逐球时间轴、关键回合与 AI 直接得分构成（扣球 %d / 拦网 %d / ACE %d / 其他未细分 %d）；不要用本场给任何真人贴标签。" % [int(summary.get("points_total", 0)), _sum_kind(0), _sum_kind(1), _sum_kind(2), _sum_kind(3)],
 			"evidence": ["总回合 %d；first_frame=%d" % [int(summary.get("points_total", 0)), int(summary.get("first_frame", 0))]], "sample_n": int(summary.get("points_total", 0)), "confidence": "高（事实）",
 		})
 	if bool(q.get("multiple_reset_suspected", false)):
@@ -622,7 +623,7 @@ func _build_suggestions(rows_by_human: Dictionary) -> Array:
 		hc.sort_custom(func(x, y): return int(x["prio"]) > int(y["prio"]))
 		by_human[raw] = hc
 	if cards.is_empty() and by_human.is_empty():
-		cards.append({"category": "复盘", "title": "本场可先看逐球时间轴与长回合", "text": "没有足够的单场样本触发技法建议；先按时间轴复盘关键回合，不用单场强行下结论。", "evidence": ["总回合 %d" % int(summary.get("points_total", 0))], "sample_n": int(summary.get("points_total", 0)), "confidence": "高"})
+		cards.append({"category": "复盘", "title": "本场可先看逐球时间轴与关键回合", "text": "没有足够的单场样本触发技法建议；先按时间轴复盘关键回合，不用单场强行下结论。", "evidence": ["总回合 %d" % int(summary.get("points_total", 0))], "sample_n": int(summary.get("points_total", 0)), "confidence": "高"})
 	if not by_human.is_empty():
 		var r := 0
 		while cards.size() < 12:
@@ -784,8 +785,6 @@ func _key_moments() -> Array:
 		if after_w >= tgt - 1 and after_l >= tgt - 1:
 			tags.append("延长分区间"); imp = maxi(imp, 85)
 		var tcount := int(pt.get("touch_end", 0)) - int(pt.get("touch_start", 0))
-		if tcount >= 8:
-			tags.append("长回合≥8触球"); imp = maxi(imp, 60)
 		var streak := int(pt.get("streak", 0))
 		if streak >= 3:
 			tags.append("连续得分×%d" % streak); imp = maxi(imp, 50 + mini(streak, 5) * 2)
@@ -801,7 +800,7 @@ func _key_moments() -> Array:
 	# perfect block successes as additional rally moments
 	for r in A.get("key_moments", []):
 		if str(r.get("event_id", "")) == "E11":
-			km.append({"frame": int(r.get("frame", 0)), "ms": int(r.get("ms", 0)), "set_no": int(r.get("rally_id", 0)), "score": str(r.get("score", "")), "win_team": int(r.get("team", 0)), "tags": ["完美拦网成功(E11)"], "importance": 68, "who": "", "kind": "E11", "text": str(r.get("text", "")), "touches": 0})
+			km.append({"frame": int(r.get("frame", 0)), "ms": int(r.get("ms", 0)), "set_no": int(r.get("rally_id", 0)), "score": str(r.get("score", "")), "win_team": int(r.get("team", 0)), "tags": ["完美拦网触球(E11)"], "importance": 68, "who": "", "kind": "E11", "text": str(r.get("text", "")), "touches": 0})
 	km.sort_custom(func(x, y): return int(x["importance"]) > int(y["importance"]) if int(x["importance"]) != int(y["importance"]) else int(x["frame"]) < int(y["frame"]))
 	# keep all set-ending + top up to 16
 	var out: Array = []
@@ -822,7 +821,7 @@ func _status_cn(status: String) -> String:
 
 # ---------------------------------------------------------------- build entry
 func build(opts: Dictionary = {}) -> Dictionary:
-	OPT = {"tone_mode": "mixed", "rhythm": "ball", "generated_at": _now_iso(), "style": "混合"}
+	OPT = {"tone_mode": "hype_light_7_3", "rhythm": "ball", "generated_at": _now_iso(), "style": TONE_LABEL_FIXED}
 	for k in opts:
 		OPT[k] = opts[k]
 	var profile_rows := {}
@@ -841,7 +840,7 @@ func build(opts: Dictionary = {}) -> Dictionary:
 	var title := "BetterAnalysis 赛后分析 · %s" % _replay_base()
 	var report := {
 		"ok": true, "schema": "ba_report/1", "report_version": REPORT_VERSION, "generated_at": str(OPT["generated_at"]),
-		"title": title, "replay": _replay_base(), "tone_mode": str(OPT["tone_mode"]), "tone_label": _tone_label(str(OPT["tone_mode"])),
+		"title": title, "replay": _replay_base(), "tone_mode": "hype_light_7_3", "tone_label": TONE_LABEL_FIXED,
 		"rhythm": str(OPT["rhythm"]), "style": str(OPT["style"]),
 		"career": career_info, "profile_rows": profile_rows, "suggestions": suggestions, "key_moments": kms,
 		"set_stats": _set_stats_all(), "quality_banner": _quality_banner(),
@@ -896,7 +895,7 @@ func _render_md(R: Dictionary) -> String:
 	L.append("- 局分（录制内完整局）：%s；完整局 %d，观察到残局/分段 %d。" % [_observed_record_text(), int(s.get("sets_complete", 0)), int(s.get("sets_observed", 0))])
 	L.append("- 录制范围内重建回合：**%d** 个；触球事件 %d 次；原始 atk/dig 动作 %d 条；完美拦网原始字段：成功 %d / 失败 %d。" % [int(s.get("points_total", 0)), int(s.get("touches_total", 0)), int(s.get("actions_total", 0)), int(s.get("pb_success", 0)), int(s.get("pb_failed", 0))])
 	L.append("- 本报告所有回合/比分/得分增量来自 `.bin` 的 meta/packets 重建；风格标签只读 player_db 快照（%d 名玩家 / %d 场有效对局，快照生成 %s）。" % [int(R["snapshot_players"]), int(R["snapshot_matches"]), str(R["snapshot_generated_at"])])
-	L.append("- 风格口吻设置（仅影响解说文案，不影响任何统计）：%s；回放节奏：%s。" % [str(R["tone_label"]), ("逐球" if str(R["rhythm"]) == "ball" else "关键时刻")])
+	L.append("- 口吻：%s（固定；只影响解说文案，不影响任何统计）；回放节奏：%s。" % [TONE_LABEL_FIXED, ("逐球" if str(R["rhythm"]) == "ball" else "关键时刻")])
 	L.append("")
 	# quick verdict per human / AI
 	L.append("### 双方一览")
@@ -987,7 +986,7 @@ func _render_md(R: Dictionary) -> String:
 		L.append("| %d | %s | %s | %s | %s | %s |" % [int(km["frame"]), ("第%d局" % int(km["set_no"])) if str(km["kind"]) != "E11" else "—", str(km["score"]) if str(km["score"]) != "" else "—", _md_cell("、".join(PackedStringArray(km["tags"]))), _md_cell(str(km["who"]) if str(km["who"]) != "" else "—"), _md_cell(km["text"])])
 	if R["key_moments"].is_empty(): L.append("| — | — | — | — | — | 未重建到关键分 |")
 	L.append("")
-	L.append("> 关键分筛选：局末/延长分区间/反超或取得领先/长回合（≥8 触球）/连续得分≥3/ACE/拦网得分/完美拦网成功（E11）；表中最多展示最重要的 16 条（局末必列），完整逐分见时间轴。不推断赛点/冠军点。")
+	L.append("> 关键分筛选：局末/延长分区间/反超或取得领先/连续得分≥3/ACE/拦网得分/完美拦网触球（E11，时机命中≠拦网得分）；表中最多展示最重要的 16 条（局末必列），完整逐分见时间轴。不推断赛点/冠军点。")
 	L.append("")
 	# 4 players
 	L.append("## 4. 双方玩家与数据")
@@ -1013,6 +1012,10 @@ func _render_md(R: Dictionary) -> String:
 			L.append("| %d | %s | 人机 | %s | %d | %d | %d | %d | %d | — | %d/%d/%d | %d | — |" % [int(p["slot"]), label, "%d（%d/%d/%d）" % [int(p["points"]), int(p["shoot"]), int(p["block"]), int(p["ace"])], int(p["touches_total"]), int(p["attack_touches"]), int(p["touches"].get("serve", 0)), int(p["second"].get("set", 0)) + int(p["second"].get("second_atk", 0)), int(p["block_touches"]), lp2, lm2, lb2, int(p["swing_attempts"])])
 		L.append("")
 	L.append("> 统计口径：直接得分=回放计数器 ACE/扣球/拦网的正增量按当帧动作人归属；触球=实际改变触球人（`ball.atker`）的触球链快照，不把 atk 按钮动作当触球；槽位换人/换位按事件当帧 `(team, slot)` 与姓名/座位快照切成时间段，表格按槽位展示各段（同槽多段会分行），跨槽同一显示名在建议/风格对照中合并。")
+	L.append("")
+	# 4.5 special factors
+	for _sfl in _sf_md_lines():
+		L.append(_sfl)
 	L.append("")
 	# 5 style comparison
 	L.append("## 5. 选手对比与风格标签（只读 player_db 快照）")
@@ -1173,8 +1176,8 @@ func _render_html(R: Dictionary) -> String:
 	H.append("</style></head><body><div class=\"wrap\">")
 	H.append("<header class=\"hero\"><div class=\"eyebrow\">BetterAnalysis · 赛后分析报告</div><h1>%s</h1>" % _esc(R["title"]))
 	H.append("<div class=\"meta\">回放 <b>%s</b> ｜ 录制版本 %s ｜ 录制时间 %s ｜ 分析 %d 包 / %s ｜ SHA256 <code>%s…</code></div>" % [_esc(str(A.get("file_name", ""))), _esc(str(s.get("version", "?"))), _esc(str(s.get("recorded_at", ""))), int(s.get("packets", 0)), _esc(_sec_text(float(s.get("duration_s", 0.0)))), _esc(str(A.get("sha256", "")).substr(0, 20))])
-	H.append("<div class=\"badges\"><span class=\"badge\">生成 %s</span><span class=\"badge\">口吻：%s（仅解说）</span><span class=\"badge\">节奏：%s</span><span class=\"badge\">纯本地 · 无联网 · 只读 player_db</span></div>" % [_esc(str(R["generated_at"])), _esc(str(R["tone_label"])), ("逐球" if str(R["rhythm"]) == "ball" else "关键时刻")])
-	H.append("<div class=\"grid\"><div class=\"stat\"><b>%d</b><span>重建回合（录制内）</span></div><div class=\"stat\"><b>%d</b><span>触球事件</span></div><div class=\"stat\"><b>%d / %d</b><span>完整局 / 观察局段</span></div><div class=\"stat\"><b>%d</b><span>完美拦网成功（原始字段）</span></div></div></header>" % [int(s.get("points_total", 0)), int(s.get("touches_total", 0)), int(s.get("sets_complete", 0)), int(s.get("sets_observed", 0)), int(s.get("pb_success", 0))])
+	H.append("<div class=\"badges\"><span class=\"badge\">生成 %s</span><span class=\"badge\">口吻：%s</span><span class=\"badge\">节奏：%s</span><span class=\"badge\">纯本地 · 无联网 · 只读 player_db</span></div>" % [_esc(str(R["generated_at"])), _esc(str(R["tone_label"])), ("逐球" if str(R["rhythm"]) == "ball" else "关键时刻")])
+	H.append("<div class=\"grid\"><div class=\"stat\"><b>%d</b><span>重建回合（录制内）</span></div><div class=\"stat\"><b>%d</b><span>触球事件</span></div><div class=\"stat\"><b>%d / %d</b><span>完整局 / 观察局段</span></div><div class=\"stat\"><b>%d</b><span>完美拦网触球（原始字段）</span></div></div></header>" % [int(s.get("points_total", 0)), int(s.get("touches_total", 0)), int(s.get("sets_complete", 0)), int(s.get("sets_observed", 0)), int(s.get("pb_success", 0))])
 	var lvl := str(banner["level"])
 	H.append("<div class=\"banner %s\"><div><div>%s %s</div><small>%s</small></div></div>" % [_esc(lvl), ("✅" if lvl == "ok" else ("ℹ️" if lvl == "info" else "⚠️")), _esc(str(banner["text"])), _esc(str(banner["detail"]))])
 	# 0 suggestions + snapshot
@@ -1229,7 +1232,7 @@ func _render_html(R: Dictionary) -> String:
 			tags_html += "<span class=\"pill %s\">%s</span>" % [("red" if str(tg).find("反超") >= 0 or str(tg).find("局末") >= 0 else ("blue" if str(tg).find("领先") >= 0 else "warn")), _esc(str(tg))]
 		H.append("<tr><td class=\"num\">%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % [int(km["frame"]), ("第%d局" % int(km["set_no"])) if str(km["kind"]) != "E11" else "—", _esc(str(km["score"]) if str(km["score"]) != "" else "—"), tags_html, _esc(str(km["who"]) if str(km["who"]) != "" else "—"), _esc(str(km["text"]))])
 	if R["key_moments"].is_empty(): H.append("<tr><td colspan=\"6\">未重建到关键分</td></tr>")
-	H.append("</tbody></table></div><p class=\"small muted\">筛选：局末/延长分区间/反超或取得领先/长回合≥8触球/连续得分≥3/ACE或拦网得分/完美拦网成功(E11)；最多展示 16 条（局末必列），完整逐分见时间轴。不推断赛点/冠军点。</p></section>")
+	H.append("</tbody></table></div><p class=\"small muted\">筛选：局末/延长分区间/反超或取得领先/连续得分≥3/ACE或拦网得分/完美拦网触球(E11，时机命中≠拦网得分)；最多展示 16 条（局末必列），完整逐分见时间轴。不推断赛点/冠军点。</p></section>")
 	# 4 players
 	H.append("<section><h2><span class=\"num\">4</span>双方玩家与数据</h2>")
 	for t in [1, 2]:
@@ -1247,6 +1250,8 @@ func _render_html(R: Dictionary) -> String:
 		if not any_row: H.append("<tr><td colspan=\"13\">本场该队无可重建的出场数据</td></tr>")
 		H.append("</tbody></table></div>")
 	H.append("<p class=\"small muted\">口径：直接得分=回放计数器 ACE/扣球/拦网的正增量按当帧动作人归属；触球=实际改变触球人（<code>ball.atker</code>）的事件，不把 atk 按钮动作当触球；槽位换人/换位按事件当帧 <code>(team, slot)</code> 与姓名/座位快照切成时间段，同槽多段分行；跨槽同一显示名在建议/风格对照中合并。AI 不做风格标签对比。</p></section>")
+	# 4.5 special factors
+	H.append(_sf_html_block())
 	# 5 style
 	H.append("<section><h2><span class=\"num\">5</span>选手对比与风格标签（只读 player_db 快照）</h2>")
 	if A["roster"]["changes"]:
@@ -1302,7 +1307,7 @@ func _render_bbcode(R: Dictionary) -> String:
 	var s: Dictionary = A["summary"]
 	var B: Array = []
 	B.append("[font_size=22][b]%s[/b][/font_size]" % _bb(R["title"]))
-	B.append("[color=#a9b8ca]%s ｜ 回放版本 %s ｜ %s 包 / %s ｜ 纯本地，不联网；风格标签只读 player_db 快照[/color]" % [str(R["generated_at"]), str(s.get("version", "?")), str(s.get("packets", 0)), _sec_text(float(s.get("duration_s", 0.0)))])
+	B.append("[color=#a9b8ca]%s ｜ 回放版本 %s ｜ %s 包 / %s ｜ 口吻：%s ｜ 纯本地，不联网；风格标签只读 player_db 快照[/color]" % [str(R["generated_at"]), str(s.get("version", "?")), str(s.get("packets", 0)), _sec_text(float(s.get("duration_s", 0.0))), TONE_LABEL_FIXED])
 	B.append("")
 	var banner: Dictionary = R["quality_banner"]
 	var bcol := "#6fe0b5" if str(banner["level"]) == "ok" else ("#7fb6ff" if str(banner["level"]) == "info" else "#ff9a9a")
@@ -1322,6 +1327,8 @@ func _render_bbcode(R: Dictionary) -> String:
 		var prof := _resolve_style(str(h["name"]))
 		var rel := ("player_db 关联 %s（%s）" % [str(prof["canonical"]), str(prof["relation"])]) if bool(prof.get("found", false)) else "未收录于 player_db 快照"
 		B.append("• [b]%s[/b]（真人）：直接得分 %d（扣 %d / 拦 %d / ACE或发球类 %d），触球 %d；%s" % [_bb(str(h["name"])), int(h["points"]), int(h["shoot"]), int(h["block"]), int(h["ace"]), int(h["touches_total"]), _bb(rel)])
+	for _sfl in _sf_compact_lines(true):
+		B.append(_sfl)
 	B.append("")
 	B.append("[b]③ 可执行建议（附样本/证据）[/b]")
 	for i in range(R["suggestions"].size()):
@@ -1368,7 +1375,7 @@ func _render_plain(R: Dictionary) -> String:
 	var s: Dictionary = A["summary"]
 	var P: Array = []
 	P.append(str(R["title"]))
-	P.append("生成 %s ｜ 回放版本 %s ｜ %s 包 ｜ 录制 %s ｜ 口吻：%s（仅解说） ｜ 节奏：%s" % [str(R["generated_at"]), str(s.get("version", "?")), str(s.get("packets", 0)), _sec_text(float(s.get("duration_s", 0.0))), str(R["tone_label"]), ("逐球" if str(R["rhythm"]) == "ball" else "关键时刻")])
+	P.append("生成 %s ｜ 回放版本 %s ｜ %s 包 ｜ 录制 %s ｜ 口吻：%s ｜ 节奏：%s" % [str(R["generated_at"]), str(s.get("version", "?")), str(s.get("packets", 0)), _sec_text(float(s.get("duration_s", 0.0))), TONE_LABEL_FIXED, ("逐球" if str(R["rhythm"]) == "ball" else "关键时刻")])
 	var banner: Dictionary = R["quality_banner"]
 	P.append("[数据可信度] " + str(banner["text"]) + "——" + str(banner["detail"]))
 	P.append("")
@@ -1385,6 +1392,8 @@ func _render_plain(R: Dictionary) -> String:
 		var prof := _resolve_style(str(h["name"]))
 		var rel := ("player_db 关联 %s（%s）" % [str(prof["canonical"]), str(prof["relation"])]) if bool(prof.get("found", false)) else "未收录于 player_db 快照"
 		P.append("真人 %s：直接得分 %d（扣 %d / 拦 %d / ACE或发球类 %d），触球 %d；%s" % [str(h["name"]), int(h["points"]), int(h["shoot"]), int(h["block"]), int(h["ace"]), int(h["touches_total"]), rel])
+	for _sfl in _sf_compact_lines(false):
+		P.append(_sfl)
 	P.append("")
 	P.append("【可执行建议】")
 	for i in range(R["suggestions"].size()):
@@ -1425,3 +1434,300 @@ func _render_plain(R: Dictionary) -> String:
 	P.append("分析 %d ms ｜ SHA256 %s" % [int(A.get("timing", {}).get("total_ms", A.get("timing", {}).get("analysis_ms", 0))), str(A.get("sha256", ""))])
 	P.append("BetterAnalysis %s · 纯本地；不联网、无需 API key；不修改游戏状态、不修改 player_db。" % REPORT_VERSION)
 	return "\n".join(PackedStringArray(P))
+
+
+# ============================ v0.4.0 special factors report section (4.5) ============================
+func _sf_rows() -> Dictionary:
+	var sf = A.get("special_factors", {})
+	var out := {"ok": false, "teams": [], "humans": {"1": [], "2": []}, "ai": {"1": [], "2": []}, "sf": sf}
+	if not (sf is Dictionary) or (sf as Dictionary).is_empty():
+		return out
+	out["ok"] = true
+	var sfd: Dictionary = sf
+	var parry: Dictionary = sfd.get("parry", {})
+	var pb: Dictionary = sfd.get("perfect_block", {})
+	var pbs: Dictionary = sfd.get("perfect_block_saves", {})
+	for t in [1, 2]:
+		var ts := str(t)
+		var tp: Dictionary = parry.get("teams", {}).get(ts, {}) if parry.get("teams", {}) is Dictionary else {}
+		var tb: Dictionary = pb.get("teams", {}).get(ts, {}) if pb.get("teams", {}) is Dictionary else {}
+		var tsv: Dictionary = pbs.get("teams", {}).get(ts, {}) if pbs.get("teams", {}) is Dictionary else {}
+		out["teams"].append({"team": t, "parry": tp, "pb": tb, "saves": tsv})
+		var names: Array = []
+		var pth: Dictionary = parry.get("by_team_human", {}).get(ts, {}) if parry.get("by_team_human", {}) is Dictionary else {}
+		var pbh: Dictionary = pb.get("by_team_human", {}).get(ts, {}) if pb.get("by_team_human", {}) is Dictionary else {}
+		var psh: Dictionary = pbs.get("by_team_human", {}).get(ts, {}) if pbs.get("by_team_human", {}) is Dictionary else {}
+		for nm in pth:
+			if not (str(nm) in names): names.append(str(nm))
+		for nm2 in pbh:
+			if not (str(nm2) in names): names.append(str(nm2))
+		for nm3 in psh:
+			if not (str(nm3) in names): names.append(str(nm3))
+		for nm4 in names:
+			out["humans"][ts].append({"name": str(nm4), "parry": pth.get(nm4, {}), "pb": pbh.get(nm4, {}), "saves": psh.get(nm4, {})})
+		var psd: Dictionary = parry.get("by_segment", {}) if parry.get("by_segment", {}) is Dictionary else {}
+		var pbd_seg: Dictionary = pb.get("by_segment", {}) if pb.get("by_segment", {}) is Dictionary else {}
+		var pbsd_seg: Dictionary = pbs.get("by_segment", {}) if pbs.get("by_segment", {}) is Dictionary else {}
+		for sid in psd:
+			var rp = psd[sid]
+			if not (rp is Dictionary) or bool(rp.get("is_human", false)) or int(rp.get("team", 0)) != t:
+				continue
+			var rb: Dictionary = pbd_seg.get(sid, {}) if pbd_seg.get(sid, {}) is Dictionary else {}
+			var rs: Dictionary = pbsd_seg.get(sid, {}) if pbsd_seg.get(sid, {}) is Dictionary else {}
+			var any := false
+			if int(rp.get("parry_n", 0)) > 0: any = true
+			if bool(rb.get("observed", false)): any = true
+			if rs.get("saves") != null and int(rs.get("saves", 0)) > 0: any = true
+			if not any: continue
+			out["ai"][ts].append({"name": "非真人（槽位%d·%s）" % [int(rp.get("slot", 0)), str(rp.get("role", ""))], "parry": rp, "pb": rb, "saves": rs})
+	return out
+
+func _sf_n(v) -> String:
+	return "—" if v == null else str(int(v))
+
+func _sf_pctv(v) -> String:
+	return "—" if v == null else ("%.1f%%" % (float(v) * 100.0))
+
+func _sf_kinds(k) -> String:
+	if not (k is Dictionary) or (k as Dictionary).is_empty():
+		return "—"
+	var parts: Array = []
+	for kk in k:
+		parts.append("%s %d" % [str(kk), int(k[kk])])
+	return "、".join(PackedStringArray(parts))
+
+func _sf_outcome(s: Dictionary, key: String) -> String:
+	var o = s.get("save_outcomes")
+	if not (o is Dictionary):
+		return "—"
+	return _sf_n((o as Dictionary).get(key, 0))
+
+func _sf_parry_cells(r: Dictionary) -> Array:
+	return [_sf_n(r.get("parry_n")), _sf_n(r.get("first_total")), _sf_pctv(r.get("parry_share")), _sf_n(r.get("first_attack_total")), _sf_pctv(r.get("parry_share_of_first_attacks")), _sf_n(r.get("rally_won")), _sf_n(r.get("rally_lost")), _sf_n(r.get("outcome_unlinked"))]
+
+func _sf_pb_cells(r: Dictionary) -> Array:
+	return [_sf_n(r.get("success")), _sf_n(r.get("failed")), _sf_n(r.get("attempts")), _sf_pctv(r.get("success_rate")), _sf_n(r.get("block_points_after_pb")), _sf_n(r.get("pb_success_saved_by_opponent")), _sf_pctv(r.get("saved_rate")), _sf_n(r.get("pb_success_own_side_continued")), _sf_n(r.get("pb_success_other_point")), _sf_n(r.get("pb_success_unlinked"))]
+
+func _sf_saves_cells(r: Dictionary) -> Array:
+	return [_sf_n(r.get("saves")), _sf_kinds(r.get("save_touch_kinds")), _sf_outcome(r, "saver_team_won"), _sf_outcome(r, "pb_team_won"), _sf_outcome(r, "unlinked")]
+
+func _sf_intro_lines() -> Array:
+	return [
+		"- **弹反**：第一触用攻球动作(atk_first)且满足回放版本规则（0.73.2+：对方击球者+来球>2000+不在严禁弹反区域；0.73.0/0.73.1：对方击球者+>1500；旧版沿用兼容口径）；不含二触攻/三触攻/补扣/探头。占比：占可判一触=弹反/`first_total`（拦网触球+一触攻球+可信 dig 处理；unknown 不计）；占一触攻球=弹反/(弹反+慢一触攻+禁区一触攻)。回合胜负只在弹反所在 rally 能对应到 points 时统计，否则计入未对应。",
+		"- **完美拦网触球**：仅指原生 `perfectBlock=+1`（完美时机/起跳窗口命中），**不是拦网得分、也不等于拦死/球已过网/本队得分**；`-1` 为窗口尝试失败。成功率只在观察到 ±1 的球员上计算：success/(success+failed)；未观察到字段/旧版无字段/该球员无 ±1 记录时不给 0，显示“—”，分母为 0 时 success_rate=null。`直接拦网得分`单列：point.kind=block 且得分归因到同队同人的该次完美拦网触球、且它是该回合最后一次触球（事件序列推断，非官方联动字段）。",
+		"- **救起完美拦网**：对方某次完美拦网触球(+1)后，同一 rally 内被拦方（PB 队的对方）的下一名触球者把球触起 → 该触球者记 1 次救起（`touches+pb_events` 序列推断，非官方字段）。不能区分 0.15s 完美拦网 dig 锁后的补防与主动/被动 dig；**救起≠该方得分**。救起后回合归属按 points 对应取最终得分方，无对应记未对应；若下一触仍是拦网方→“本方续防”（不是被对方救起）；若没有下一触→按 point.kind/归属判直接拦网得分、其他得分或未对应。",
+	]
+
+func _sf_global_lines() -> Array:
+	var m := _sf_rows()
+	if not bool(m["ok"]):
+		return ["- 本报告未包含 `special_factors`（分析器版本过旧或分析失败），本节不可用。"]
+	var sf: Dictionary = m["sf"]
+	var pg: Dictionary = sf.get("parry", {}).get("global", {})
+	var bg: Dictionary = sf.get("perfect_block", {}).get("global", {})
+	var sg: Dictionary = sf.get("perfect_block_saves", {}).get("global", {})
+	var L: Array = []
+	L.append("- **全场合计 · 弹反**：%s 次；占可判一触 %s（%s/%s）；占一触攻球 %s（%s/%s）；回合胜 %s / 负 %s / 未对应 %s。" % [_sf_n(pg.get("parry_n")), _sf_pctv(pg.get("parry_share")), _sf_n(pg.get("parry_n")), _sf_n(pg.get("first_total")), _sf_pctv(pg.get("parry_share_of_first_attacks")), _sf_n(pg.get("parry_n")), _sf_n(pg.get("first_attack_total")), _sf_n(pg.get("rally_won")), _sf_n(pg.get("rally_lost")), _sf_n(pg.get("outcome_unlinked"))])
+	L.append("- **全场合计 · 完美拦网触球**：成功(+1) %s / 失败(-1) %s / 观察到尝试 %s；成功率 %s；直接拦网得分 %s；被对方救起 %s（%s）；本方续防 %s；其他得分 %s / 无对应 %s。" % [_sf_n(bg.get("success")), _sf_n(bg.get("failed")), _sf_n(bg.get("attempts")), _sf_pctv(bg.get("success_rate")), _sf_n(bg.get("block_points_after_pb")), _sf_n(bg.get("pb_success_saved_by_opponent")), _sf_pctv(bg.get("saved_rate")), _sf_n(bg.get("pb_success_own_side_continued")), _sf_n(bg.get("pb_success_other_point")), _sf_n(bg.get("pb_success_unlinked"))])
+	L.append("- **全场合计 · 救起完美拦网**：救起 %s 次（占全部 PB 成功触球 %s）；救起后救方最终得分 %s / PB 方最终得分 %s / 未对应 %s；救起触球类型：%s。" % [_sf_n(sg.get("saves")), _sf_pctv(sg.get("save_share")), _sf_outcome(sg, "saver_team_won"), _sf_outcome(sg, "pb_team_won"), _sf_outcome(sg, "unlinked"), _sf_kinds(sg.get("save_touch_kinds"))])
+	return L
+
+func _sf_md_lines() -> Array:
+	var m := _sf_rows()
+	if not bool(m["ok"]):
+		return ["## 4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网", "", "- 本报告未包含 `special_factors`（分析器版本过旧或分析失败），本节不可用。"]
+	var L: Array = ["## 4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网", ""]
+	L.append("> 专节读法：弹反/完美拦网/救起完美拦网均为回放事件链规则推断；完美拦网触球不等于拦网得分；救起完美拦网不等于得分。未观察/无分母显示“—”，不补 0。")
+	L.append("")
+	for ln in _sf_global_lines(): L.append(ln)
+	L.append("")
+	for tr in m["teams"]:
+		var t := int(tr["team"]); var ts := str(t)
+		L.append("### %s（队伍%d）" % [_team_prefix(t), t])
+		L.append("")
+		L.append("**弹反（第一触攻球）**")
+		L.append("")
+		L.append("| 对象 | 弹反次数 | 可判第一触 first_total | 占可判一触 | 一触攻球数 | 占一触攻球 | 回合胜 | 回合负 | 未对应 |")
+		L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+		var pr: Dictionary = tr["parry"]
+		L.append("| **全队（含人机）** | %s | %s | %s | %s | %s | %s | %s | %s |" % _sf_parry_cells(pr))
+		for hr in m["humans"][ts]:
+			L.append("| %s（真人） | %s |" % [_md_cell(str(hr["name"])), " | ".join(PackedStringArray(_sf_parry_cells(hr["parry"])))])
+		for ar in m["ai"][ts]:
+			L.append("| %s | %s |" % [_md_cell(str(ar["name"])), " | ".join(PackedStringArray(_sf_parry_cells(ar["parry"])))])
+		L.append("")
+		L.append("**完美拦网触球（perfectBlock；+1 时机命中≠拦网得分）**")
+		L.append("")
+		L.append("| 对象 | 成功(+1) | 失败(-1) | 观察尝试 | 成功率 | 直接拦网得分 | 被对方救起 | 被救起率 | 本方续防 | 其他得分 | 无对应 |")
+		L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+		var pb_t: Dictionary = tr["pb"]
+		L.append("| **全队（含人机）** | %s |" % " | ".join(PackedStringArray(_sf_pb_cells(pb_t))))
+		for hr2 in m["humans"][ts]:
+			L.append("| %s（真人） | %s |" % [_md_cell(str(hr2["name"])), " | ".join(PackedStringArray(_sf_pb_cells(hr2["pb"])))])
+		for ar2 in m["ai"][ts]:
+			L.append("| %s | %s |" % [_md_cell(str(ar2["name"])), " | ".join(PackedStringArray(_sf_pb_cells(ar2["pb"])))])
+		L.append("")
+		L.append("**救起完美拦网（被拦方下一触把球续起；序列推断）**")
+		L.append("")
+		L.append("| 对象 | 救起次数 | 救起触球类型 | 救起后本队最终得分 | 救起后 PB 方最终得分 | 未对应 | 救起/对方 PB 成功（仅队伍） |")
+		L.append("|---|---:|---|---:|---:|---:|---|")
+		var sv: Dictionary = tr["saves"]
+		var sv_note := "—"
+		if sv.get("save_share") != null:
+			sv_note = "%s/%s（%s）" % [_sf_n(sv.get("saves")), _sf_n(sv.get("opp_pb_success_total")), _sf_pctv(sv.get("save_share"))]
+		L.append("| **全队（含人机）** | %s | %s |" % [" | ".join(PackedStringArray(_sf_saves_cells(sv))), sv_note])
+		for hr3 in m["humans"][ts]:
+			L.append("| %s（真人） | %s | — |" % [_md_cell(str(hr3["name"])), " | ".join(PackedStringArray(_sf_saves_cells(hr3["saves"])))])
+		for ar3 in m["ai"][ts]:
+			L.append("| %s | %s | — |" % [_md_cell(str(ar3["name"])), " | ".join(PackedStringArray(_sf_saves_cells(ar3["saves"])))])
+		L.append("")
+	L.append("**定义、分母与数据缺口**")
+	L.append("")
+	for ln2 in _sf_intro_lines(): L.append(ln2)
+	for sec in ["parry", "perfect_block", "perfect_block_saves"]:
+		var gl = m["sf"].get(sec, {}).get("gaps", [])
+		if gl is Array:
+			for g in gl:
+				L.append("- " + str(g))
+	L.append("")
+	return L
+
+func _sf_html_block() -> String:
+	var m := _sf_rows()
+	var H: Array = ["<section><h2>4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网</h2>"]
+	if not bool(m["ok"]):
+		H.append("<p class=\"small muted\">本报告未包含 <code>special_factors</code>（分析器版本过旧或分析失败），本节不可用。</p></section>")
+		return "\n".join(PackedStringArray(H))
+	H.append("<p class=\"small muted\">专节读法：弹反/完美拦网/救起完美拦网均为回放事件链规则推断；完美拦网触球不等于拦网得分；救起完美拦网不等于得分。未观察/无分母显示“—”，不补 0。</p>")
+	H.append("<ul class=\"gaps\">")
+	for ln in _sf_global_lines():
+		H.append("<li>%s</li>" % _esc(str(ln).replace("**", "").trim_prefix("- ")))
+	H.append("</ul>")
+	for tr in m["teams"]:
+		var t := int(tr["team"]); var ts := str(t)
+		H.append("<h3>%s（队伍%d）</h3>" % [_esc(_team_prefix(t)), t])
+		# parry table
+		H.append("<div class=\"tablewrap\"><table><thead><tr><th>弹反 · 对象</th><th class=\"num\">弹反次数</th><th class=\"num\">可判第一触 first_total</th><th class=\"num\">占可判一触</th><th class=\"num\">一触攻球数</th><th class=\"num\">占一触攻球</th><th class=\"num\">回合胜</th><th class=\"num\">回合负</th><th class=\"num\">未对应</th></tr></thead><tbody>")
+		var pr: Dictionary = tr["parry"]
+		var prow := ["<b>全队（含人机）</b>"]
+		for c in _sf_parry_cells(pr): prow.append(_esc(str(c)))
+		H.append("<tr>" + "".join(PackedStringArray(prow.map(func(x): return "<td class=\"num\">%s</td>" % x if x != prow[0] else "<td>%s</td>" % x))) + "</tr>")
+		for hr in m["humans"][ts]:
+			var row := [_esc(str(hr["name"])) + "（真人）"]
+			for c2 in _sf_parry_cells(hr["parry"]): row.append(_esc(str(c2)))
+			H.append("<tr>" + "".join(PackedStringArray(row.map(func(x): return "<td class=\"num\">%s</td>" % x if x != row[0] else "<td>%s</td>" % x))) + "</tr>")
+		for ar in m["ai"][ts]:
+			var row2 := [_esc(str(ar["name"]))]
+			for c3 in _sf_parry_cells(ar["parry"]): row2.append(_esc(str(c3)))
+			H.append("<tr>" + "".join(PackedStringArray(row2.map(func(x): return "<td class=\"num\">%s</td>" % x if x != row2[0] else "<td>%s</td>" % x))) + "</tr>")
+		H.append("</tbody></table></div>")
+		H.append("<p class=\"small muted\"><b>完美拦网触球（perfectBlock；+1 时机命中≠拦网得分）</b></p>")
+		H.append("<div class=\"tablewrap\"><table><thead><tr><th>完美拦网 · 对象</th><th class=\"num\">成功(+1)</th><th class=\"num\">失败(-1)</th><th class=\"num\">观察尝试</th><th class=\"num\">成功率</th><th class=\"num\">直接拦网得分</th><th class=\"num\">被对方救起</th><th class=\"num\">被救起率</th><th class=\"num\">本方续防</th><th class=\"num\">其他得分</th><th class=\"num\">无对应</th></tr></thead><tbody>")
+		var pbt: Dictionary = tr["pb"]
+		var brow := ["<b>全队（含人机）</b>"]
+		for c4 in _sf_pb_cells(pbt): brow.append(_esc(str(c4)))
+		H.append("<tr>" + "".join(PackedStringArray(brow.map(func(x): return "<td class=\"num\">%s</td>" % x if x != brow[0] else "<td>%s</td>" % x))) + "</tr>")
+		for hr2 in m["humans"][ts]:
+			var row3 := [_esc(str(hr2["name"])) + "（真人）"]
+			for c5 in _sf_pb_cells(hr2["pb"]): row3.append(_esc(str(c5)))
+			H.append("<tr>" + "".join(PackedStringArray(row3.map(func(x): return "<td class=\"num\">%s</td>" % x if x != row3[0] else "<td>%s</td>" % x))) + "</tr>")
+		for ar2 in m["ai"][ts]:
+			var row4 := [_esc(str(ar2["name"]))]
+			for c6 in _sf_pb_cells(ar2["pb"]): row4.append(_esc(str(c6)))
+			H.append("<tr>" + "".join(PackedStringArray(row4.map(func(x): return "<td class=\"num\">%s</td>" % x if x != row4[0] else "<td>%s</td>" % x))) + "</tr>")
+		H.append("</tbody></table></div>")
+		H.append("<p class=\"small muted\"><b>救起完美拦网（被拦方下一触把球续起；序列推断）</b></p>")
+		H.append("<div class=\"tablewrap\"><table><thead><tr><th>救起 · 对象</th><th class=\"num\">救起次数</th><th>救起触球类型</th><th class=\"num\">救起后本队最终得分</th><th class=\"num\">救起后 PB 方最终得分</th><th class=\"num\">未对应</th><th>救起/对方 PB 成功（仅队伍）</th></tr></thead><tbody>")
+		var sv: Dictionary = tr["saves"]
+		var sv_note := "—"
+		if sv.get("save_share") != null:
+			sv_note = "%s/%s（%s）" % [_sf_n(sv.get("saves")), _sf_n(sv.get("opp_pb_success_total")), _sf_pctv(sv.get("save_share"))]
+		var srow := ["<b>全队（含人机）</b>"]
+		for c7 in _sf_saves_cells(sv): srow.append(_esc(str(c7)))
+		srow.append(_esc(sv_note))
+		H.append("<tr>" + "".join(PackedStringArray(srow.map(func(x): return "<td>%s</td>" % x if x == srow[0] or x == srow[srow.size() - 1] else "<td class=\"num\">%s</td>" % x))) + "</tr>")
+		for hr3 in m["humans"][ts]:
+			var row5 := [_esc(str(hr3["name"])) + "（真人）"]
+			for c8 in _sf_saves_cells(hr3["saves"]): row5.append(_esc(str(c8)))
+			row5.append("—")
+			H.append("<tr>" + "".join(PackedStringArray(row5.map(func(x): return "<td>%s</td>" % x if x == row5[0] or x == row5[row5.size() - 1] else "<td class=\"num\">%s</td>" % x))) + "</tr>")
+		for ar3 in m["ai"][ts]:
+			var row6 := [_esc(str(ar3["name"]))]
+			for c9 in _sf_saves_cells(ar3["saves"]): row6.append(_esc(str(c9)))
+			row6.append("—")
+			H.append("<tr>" + "".join(PackedStringArray(row6.map(func(x): return "<td>%s</td>" % x if x == row6[0] or x == row6[row6.size() - 1] else "<td class=\"num\">%s</td>" % x))) + "</tr>")
+		H.append("</tbody></table></div>")
+	H.append("<h3>定义、分母与数据缺口</h3><ul class=\"gaps\">")
+	for ln2 in _sf_intro_lines():
+		H.append("<li>%s</li>" % _esc(str(ln2).replace("**", "").trim_prefix("- ")))
+	for sec in ["parry", "perfect_block", "perfect_block_saves"]:
+		var gl = m["sf"].get(sec, {}).get("gaps", [])
+		if gl is Array:
+			for g in gl:
+				H.append("<li>%s</li>" % _esc(str(g)))
+	H.append("</ul></section>")
+	return "\n".join(PackedStringArray(H))
+
+func _sf_compact_lines(bb: bool) -> Array:
+	var m := _sf_rows()
+	var esc := Callable(self, "_bb") if bb else Callable(self, "_sf_plain")
+	var L: Array = []
+	L.append("[b]专项因素（4.5）：弹反 · 完美拦网 · 救起完美拦网[/b]" if bb else "【专项因素（4.5）：弹反 · 完美拦网 · 救起完美拦网】")
+	if not bool(m["ok"]):
+		L.append("本报告未包含 special_factors（分析器版本过旧或分析失败），本节不可用。")
+		return L
+	for gl in _sf_global_lines():
+		var s1 := str(gl).trim_prefix("- ").replace("**", "")
+		L.append(s1 if not bb else esc.call(s1))
+	for tr in m["teams"]:
+		var t := int(tr["team"]); var ts := str(t)
+		L.append("[b]%s（队伍%d）[/b]" % [esc.call(_team_prefix(t)), t] if bb else "%s（队伍%d）" % [_team_prefix(t), t])
+		var pr: Dictionary = tr["parry"]
+		L.append("弹反｜全队：%d 次，占可判一触 %s（first_total=%s），占一触攻球 %s；回合胜/负/未对应 %s/%s/%s" % [int(pr.get("parry_n", 0)), _sf_pctv(pr.get("parry_share")), _sf_n(pr.get("first_total")), _sf_pctv(pr.get("parry_share_of_first_attacks")), _sf_n(pr.get("rally_won")), _sf_n(pr.get("rally_lost")), _sf_n(pr.get("outcome_unlinked"))])
+		for hr in m["humans"][ts]:
+			var hp: Dictionary = hr["parry"]
+			L.append("  · %s：弹反 %s 次，占可判一触 %s，占一触攻球 %s；回合胜/负/未对应 %s/%s/%s" % [str(hr["name"]), _sf_n(hp.get("parry_n")), _sf_pctv(hp.get("parry_share")), _sf_pctv(hp.get("parry_share_of_first_attacks")), _sf_n(hp.get("rally_won")), _sf_n(hp.get("rally_lost")), _sf_n(hp.get("outcome_unlinked"))])
+		for ar in m["ai"][ts]:
+			if int(ar["parry"].get("parry_n", 0)) > 0:
+				L.append("  · %s：弹反 %s 次，占可判一触 %s，占一触攻球 %s；回合胜/负/未对应 %s/%s/%s" % [str(ar["name"]), _sf_n(ar["parry"].get("parry_n")), _sf_pctv(ar["parry"].get("parry_share")), _sf_pctv(ar["parry"].get("parry_share_of_first_attacks")), _sf_n(ar["parry"].get("rally_won")), _sf_n(ar["parry"].get("rally_lost")), _sf_n(ar["parry"].get("outcome_unlinked"))])
+		var pb: Dictionary = tr["pb"]
+		L.append("完美拦网触球｜全队：+1 %s / -1 %s / 观察尝试 %s，成功率 %s；直接拦网得分 %s；被对方救起 %s（%s）；本方续防 %s；其他得分 %s / 无对应 %s" % [_sf_n(pb.get("success")), _sf_n(pb.get("failed")), _sf_n(pb.get("attempts")), _sf_pctv(pb.get("success_rate")), _sf_n(pb.get("block_points_after_pb")), _sf_n(pb.get("pb_success_saved_by_opponent")), _sf_pctv(pb.get("saved_rate")), _sf_n(pb.get("pb_success_own_side_continued")), _sf_n(pb.get("pb_success_other_point")), _sf_n(pb.get("pb_success_unlinked"))])
+		for hr2 in m["humans"][ts]:
+			var hb: Dictionary = hr2["pb"]
+			if bool(hb.get("observed", false)):
+				L.append("  · %s：+1 %s / -1 %s / 尝试 %s，成功率 %s；直接拦网得分 %s；被对方救起 %s（%s）；本方续防 %s；其他得分 %s / 无对应 %s" % [str(hr2["name"]), _sf_n(hb.get("success")), _sf_n(hb.get("failed")), _sf_n(hb.get("attempts")), _sf_pctv(hb.get("success_rate")), _sf_n(hb.get("block_points_after_pb")), _sf_n(hb.get("pb_success_saved_by_opponent")), _sf_pctv(hb.get("saved_rate")), _sf_n(hb.get("pb_success_own_side_continued")), _sf_n(hb.get("pb_success_other_point")), _sf_n(hb.get("pb_success_unlinked"))])
+			else:
+				L.append("  · %s：完美拦网触球未观察（—，不当作0次/0%%）" % str(hr2["name"]))
+		for ar2 in m["ai"][ts]:
+			if bool(ar2["pb"].get("observed", false)):
+				var ab: Dictionary = ar2["pb"]
+				L.append("  · %s：+1 %s / -1 %s / 尝试 %s，成功率 %s；直接拦网得分 %s；被对方救起 %s；本方续防 %s；其他/无对应 %s/%s" % [str(ar2["name"]), _sf_n(ab.get("success")), _sf_n(ab.get("failed")), _sf_n(ab.get("attempts")), _sf_pctv(ab.get("success_rate")), _sf_n(ab.get("block_points_after_pb")), _sf_n(ab.get("pb_success_saved_by_opponent")), _sf_n(ab.get("pb_success_own_side_continued")), _sf_n(ab.get("pb_success_other_point")), _sf_n(ab.get("pb_success_unlinked"))])
+		var sv: Dictionary = tr["saves"]
+		var svnote := "—"
+		if sv.get("save_share") != null:
+			svnote = "%s/%s（%s）" % [_sf_n(sv.get("saves")), _sf_n(sv.get("opp_pb_success_total")), _sf_pctv(sv.get("save_share"))]
+		L.append("救起完美拦网｜全队：救起 %s 次（触球类型：%s）；救起后救方最终得分 %s / PB方最终得分 %s / 未对应 %s；救起/对方PB成功 %s" % [_sf_n(sv.get("saves")), _sf_kinds(sv.get("save_touch_kinds")), _sf_outcome(sv, "saver_team_won"), _sf_outcome(sv, "pb_team_won"), _sf_outcome(sv, "unlinked"), svnote])
+		for hr3 in m["humans"][ts]:
+			var hs: Dictionary = hr3["saves"]
+			L.append("  · %s：救起 %s 次（%s）；救起后救方得分 %s / PB方得分 %s / 未对应 %s" % [str(hr3["name"]), _sf_n(hs.get("saves")), _sf_kinds(hs.get("save_touch_kinds")), _sf_outcome(hs, "saver_team_won"), _sf_outcome(hs, "pb_team_won"), _sf_outcome(hs, "unlinked")])
+		for ar3 in m["ai"][ts]:
+			if ar3["saves"].get("saves") != null and int(ar3["saves"].get("saves", 0)) > 0:
+				var asv: Dictionary = ar3["saves"]
+				L.append("  · %s：救起 %s 次（%s）；救起后救方得分 %s / PB方得分 %s / 未对应 %s" % [str(ar3["name"]), _sf_n(asv.get("saves")), _sf_kinds(asv.get("save_touch_kinds")), _sf_outcome(asv, "saver_team_won"), _sf_outcome(asv, "pb_team_won"), _sf_outcome(asv, "unlinked")])
+	L.append("口径与缺口：")
+	for ln2 in _sf_intro_lines():
+		var s2 := str(ln2).trim_prefix("- ").replace("**", "")
+		L.append(s2 if not bb else esc.call(s2))
+	for sec in ["parry", "perfect_block", "perfect_block_saves"]:
+		var gl2 = m["sf"].get(sec, {}).get("gaps", [])
+		if gl2 is Array:
+			for g in gl2:
+				var s3 := str(g)
+				L.append("· " + (s3 if not bb else esc.call(s3)))
+	return L
+
+func _sf_plain(s: String) -> String:
+	return s
+
+func _sf_dash(v: Variant) -> String:
+	return "—" if v == null else str(v)
