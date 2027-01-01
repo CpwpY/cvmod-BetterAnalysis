@@ -4,7 +4,7 @@ extends RefCounted
 ## Reads a .bin meta/packets directly or accepts pre-loaded ones; never touches Game state.
 
 const SCHEMA := "ba_replay_analysis/1"
-const ANALYZER_VERSION := "0.3.2"
+const ANALYZER_VERSION := "0.4.0"
 const ROLE_CN := {1: "二传", 2: "副攻", 3: "主攻"}
 const ROLE_MIX_KEY := {1: "SecondAtker", 2: "SubAtker", 3: "MainAtker"}
 const ATK_TYPES := {1: "Normal", 2: "Kill", 3: "HighPass", 4: "HighUnPass"}
@@ -496,6 +496,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 			p4["first_total"] += 1
 		elif k2 == "atk_first":
 			var h := _classify_atk_first(tc, int(tc.get("team", 0)), parry_rule)
+			tc["handling_class"] = h
 			was_parry = h == "parry"
 			p4["first_handling"][h] = int(p4["first_handling"].get(h, 0)) + 1
 			p4["first_total"] += 1
@@ -641,7 +642,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 	for rec in records:
 		var ev := str(rec.get("event_id", ""))
 		var pr := int(rec.get("priority", 3))
-		if pr <= 1 or ev == "E19" or ev == "E16" or ev == "E17" or ev == "E18":
+		if pr <= 1 or ev == "E16" or ev == "E17" or ev == "E18":
 			key_moments.append({
 				"frame": int(rec.get("frame", 0)), "ms": int(rec.get("ms", 0)), "event_id": ev,
 				"priority": pr, "kind": str(rec.get("kind", "")), "text": str(rec.get("text", "")),
@@ -697,7 +698,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 	for pgap in _parry_rule_gaps(parry_rule):
 		gaps.append(pgap)
 	gaps.append("本报告只读 .bin 回放原始数据：不使用聊天/表情/语音，不读取 BetterReplay 私有侧车，不写入/不修改 player_db。")
-	gaps.append("赛点/整场结束/暂停/战术名/心态/体力/伤病/精确下网/打手出界/ACE 是否零触球等不推断；落点与触球类型为规则推断（非官方事件）。")
+	gaps.append("赛点/整场结束/暂停/战术名/心态/体力/伤病/精确下网/具体触手部位/ACE 是否零触球等不推断；落点与触球类型为规则推断（非官方事件）；打手出界/拦网触球后未拦住等结果由触球链与弹道事件（E21/E22/E23）按序列推断，非官方逐球字段。")
 	if not has_human:
 		gaps.append("无真人样本：本场仅可作 AI/训练复盘，不提供玩家生涯风格标签。")
 	elif total_sets_complete < 1 or multiple_reset:
@@ -708,6 +709,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 		if bool(p8["is_human"]) and not (str(p8["name"]) in humans_names):
 			humans_names.append(str(p8["name"]))
 	var valid_for_style := has_human and not multiple_reset and total_sets_complete >= 1
+	var special_factors := _build_special_factors(players, segments, touches, points, pb_events, parry_rule, version, version_ok_pb)
 	var summary := {
 		"version": version, "recorded_at": str(meta.get("recorded_at", "")), "truncated": truncated,
 		"packets": total_packets, "first_frame": first_frame, "last_frame": last_frame,
@@ -732,7 +734,7 @@ func analyze_data(meta, packets, engine_cfg: Dictionary, opts: Dictionary = {}) 
 		"roster": {"segments": _roster_public(segments), "humans": humans_names, "changes": roster["changes"], "meta_players": roster["meta_players"]},
 		"teams": teams, "players": players_arr, "sets": sets, "score_events": score_events, "set_ended_raw": set_ended_raw,
 		"points": points, "touches": touches, "actions": actions, "perfect_blocks": pb_events,
-		"key_moments": key_moments, "records": records,
+		"key_moments": key_moments, "records": records, "special_factors": special_factors,
 	}
 	return result
 
@@ -1021,3 +1023,457 @@ func _parry_rule_gaps(rule: Dictionary) -> Array:
 	else:
 		out.append("弹反口径（旧版 <0.73.0，兼容历史回放/player_db 标签）：沿用 BA 旧规则 in_speed>2000，未核对原生 shooter 条件与 0.73.2 禁区；0.73.0 及以上回放不使用此旧口径。")
 	return out
+
+
+# ============================ v0.4.0 special factors: parry / perfect block / saving a perfect block ============================
+func _sf_meta(sm: Dictionary, with_seg: bool = true) -> Dictionary:
+	var d := {"team": int(sm.get("team", 0)), "slot": int(sm.get("slot", 0)), "name": str(sm.get("name", "")), "is_human": bool(sm.get("is_human", false)), "role": str(sm.get("role", ""))}
+	if with_seg:
+		d["segment_id"] = str(sm.get("segment_id", ""))
+	return d
+
+func _sf_add_ints(dst: Dictionary, keys: Array, src: Dictionary) -> void:
+	for k in keys:
+		if not src.has(k) or src[k] == null:
+			continue
+		if not dst.has(k) or dst[k] == null:
+			dst[k] = int(src[k])
+		else:
+			dst[k] = int(dst[k]) + int(src[k])
+
+func _sf_parry_blank() -> Dictionary:
+	return {"parry_n": 0, "first_total": 0, "first_attack_total": 0, "rally_won": 0, "rally_lost": 0, "outcome_unlinked": 0, "parry_share": null, "parry_share_of_first_attacks": null}
+
+func _sf_parry_finish(r: Dictionary) -> void:
+	var pn := int(r.get("parry_n", 0))
+	var ft := int(r.get("first_total", 0))
+	var fa := int(r.get("first_attack_total", 0))
+	r["parry_share"] = (float(pn) / float(ft)) if ft > 0 else null
+	r["parry_share_of_first_attacks"] = (float(pn) / float(fa)) if fa > 0 else null
+
+func _sf_parry_add(dst: Dictionary, src: Dictionary) -> void:
+	for k in ["parry_n", "first_total", "first_attack_total", "rally_won", "rally_lost", "outcome_unlinked"]:
+		dst[k] = int(dst.get(k, 0)) + int(src.get(k, 0))
+
+func _sf_pb_final(raw: Dictionary, meta: Dictionary, field_ok: bool) -> Dictionary:
+	var out := meta.duplicate(true)
+	var observed := bool(raw.get("observed", false))
+	out["observed"] = observed
+	var int_keys := ["success", "failed", "attempts", "block_points_after_pb", "pb_success_saved_by_opponent", "pb_success_own_side_continued", "pb_success_direct_block_point", "pb_success_other_point", "pb_success_unlinked", "pb_success_unlinked_no_touch", "pb_saved_then_pb_team_won", "pb_saved_then_saver_team_won", "pb_saved_then_unlinked"]
+	for k in int_keys:
+		out[k] = null
+	out["success_rate"] = null
+	out["saved_rate"] = null
+	if not observed:
+		return out
+	var succ := int(raw.get("success", 0)); var fail := int(raw.get("failed", 0))
+	out["success"] = succ
+	out["failed"] = fail
+	out["attempts"] = succ + fail
+	out["success_rate"] = (float(succ) / float(succ + fail)) if (succ + fail) > 0 else null
+	for k in ["block_points_after_pb", "pb_success_saved_by_opponent", "pb_success_own_side_continued", "pb_success_direct_block_point", "pb_success_other_point", "pb_success_unlinked", "pb_success_unlinked_no_touch", "pb_saved_then_pb_team_won", "pb_saved_then_saver_team_won", "pb_saved_then_unlinked"]:
+		out[k] = int(raw.get(k, 0))
+	out["saved_rate"] = (float(int(raw.get("pb_success_saved_by_opponent", 0))) / float(succ)) if succ > 0 else null
+	return out
+
+func _sf_pb_agg(recs: Array, meta: Dictionary) -> Dictionary:
+	var out := meta.duplicate(true)
+	var any_obs := false
+	for r in recs:
+		if bool(r.get("observed", false)):
+			any_obs = true
+	out["observed"] = any_obs
+	for k in ["success", "failed", "attempts", "block_points_after_pb", "pb_success_saved_by_opponent", "pb_success_own_side_continued", "pb_success_direct_block_point", "pb_success_other_point", "pb_success_unlinked", "pb_success_unlinked_no_touch", "pb_saved_then_pb_team_won", "pb_saved_then_saver_team_won", "pb_saved_then_unlinked"]:
+		out[k] = null
+	out["success_rate"] = null
+	out["saved_rate"] = null
+	if not any_obs:
+		return out
+	for k in ["success", "failed", "attempts", "block_points_after_pb", "pb_success_saved_by_opponent", "pb_success_own_side_continued", "pb_success_direct_block_point", "pb_success_other_point", "pb_success_unlinked", "pb_success_unlinked_no_touch", "pb_saved_then_pb_team_won", "pb_saved_then_saver_team_won", "pb_saved_then_unlinked"]:
+		var total := 0
+		for r in recs:
+			if r.get(k) != null:
+				total += int(r[k])
+		out[k] = total
+	var succ2 := int(out["success"])
+	var fail2 := int(out["failed"])
+	out["success_rate"] = (float(succ2) / float(succ2 + fail2)) if (succ2 + fail2) > 0 else null
+	out["saved_rate"] = (float(int(out["pb_success_saved_by_opponent"])) / float(succ2)) if succ2 > 0 else null
+	return out
+
+func _sf_pbs_final(raw_saves: Dictionary, pb: Dictionary, meta: Dictionary, field_ok: bool) -> Dictionary:
+	var out := meta.duplicate(true)
+	out["field_observed"] = field_ok
+	out["saves"] = null
+	out["save_outcomes"] = null
+	out["save_touch_kinds"] = null
+	for k in ["pb_success_total", "pb_success_saved_by_opponent", "pb_success_not_saved", "pb_success_own_side_continued", "pb_success_direct_block_point", "pb_success_other_point", "pb_success_unlinked", "pb_saved_then_pb_team_won", "pb_saved_then_saver_team_won", "pb_saved_then_unlinked"]:
+		out[k] = null
+	out["saved_rate"] = null
+	if bool(pb.get("observed", false)):
+		var succ := int(pb.get("success", 0)); var saved := int(pb.get("pb_success_saved_by_opponent", 0))
+		out["pb_success_total"] = succ
+		out["pb_success_saved_by_opponent"] = saved
+		out["pb_success_not_saved"] = succ - saved
+		out["pb_success_own_side_continued"] = int(pb.get("pb_success_own_side_continued", 0))
+		out["pb_success_direct_block_point"] = int(pb.get("pb_success_direct_block_point", 0))
+		out["pb_success_other_point"] = int(pb.get("pb_success_other_point", 0))
+		out["pb_success_unlinked"] = int(pb.get("pb_success_unlinked", 0))
+		out["pb_saved_then_pb_team_won"] = int(pb.get("pb_saved_then_pb_team_won", 0))
+		out["pb_saved_then_saver_team_won"] = int(pb.get("pb_saved_then_saver_team_won", 0))
+		out["pb_saved_then_unlinked"] = int(pb.get("pb_saved_then_unlinked", 0))
+		out["saved_rate"] = pb.get("saved_rate")
+	if field_ok:
+		out["saves"] = int(raw_saves.get("saves", 0))
+		out["save_outcomes"] = {"saver_team_won": int(raw_saves.get("save_outcomes", {}).get("saver_team_won", 0)), "pb_team_won": int(raw_saves.get("save_outcomes", {}).get("pb_team_won", 0)), "unlinked": int(raw_saves.get("save_outcomes", {}).get("unlinked", 0))}
+		out["save_touch_kinds"] = (raw_saves.get("save_touch_kinds", {}) as Dictionary).duplicate(true)
+	return out
+
+func _sf_pbs_agg(recs: Array, pb_recs: Array, meta: Dictionary, field_ok: bool, opp_success_override = null) -> Dictionary:
+	var out := meta.duplicate(true)
+	var pb_agg := _sf_pb_agg(pb_recs, {})
+	out["field_observed"] = field_ok
+	out["saves"] = null
+	out["save_outcomes"] = null
+	out["save_touch_kinds"] = null
+	for k in ["pb_success_total", "pb_success_saved_by_opponent", "pb_success_not_saved", "pb_success_own_side_continued", "pb_success_direct_block_point", "pb_success_other_point", "pb_success_unlinked", "pb_saved_then_pb_team_won", "pb_saved_then_saver_team_won", "pb_saved_then_unlinked"]:
+		out[k] = null
+	out["saved_rate"] = null
+	if bool(pb_agg.get("observed", false)):
+		out["pb_success_total"] = pb_agg.get("success")
+		out["pb_success_saved_by_opponent"] = pb_agg.get("pb_success_saved_by_opponent")
+		out["pb_success_not_saved"] = int(pb_agg["success"]) - int(pb_agg["pb_success_saved_by_opponent"])
+		out["pb_success_own_side_continued"] = pb_agg.get("pb_success_own_side_continued")
+		out["pb_success_direct_block_point"] = pb_agg.get("pb_success_direct_block_point")
+		out["pb_success_other_point"] = pb_agg.get("pb_success_other_point")
+		out["pb_success_unlinked"] = pb_agg.get("pb_success_unlinked")
+		out["pb_saved_then_pb_team_won"] = pb_agg.get("pb_saved_then_pb_team_won")
+		out["pb_saved_then_saver_team_won"] = pb_agg.get("pb_saved_then_saver_team_won")
+		out["pb_saved_then_unlinked"] = pb_agg.get("pb_saved_then_unlinked")
+		out["saved_rate"] = pb_agg.get("saved_rate")
+	if field_ok:
+		var saves_n := 0
+		var so := {"saver_team_won": 0, "pb_team_won": 0, "unlinked": 0}
+		var tk := {}
+		for r in recs:
+			if r.get("saves") != null:
+				saves_n += int(r["saves"])
+			var rso = r.get("save_outcomes")
+			if rso is Dictionary:
+				for kk in so:
+					so[kk] = int(so[kk]) + int((rso as Dictionary).get(kk, 0))
+			var rtk = r.get("save_touch_kinds")
+			if rtk is Dictionary:
+				for kk2 in rtk:
+					tk[str(kk2)] = int(tk.get(str(kk2), 0)) + int(rtk[kk2])
+		out["saves"] = saves_n
+		out["save_outcomes"] = so
+		out["save_touch_kinds"] = tk
+	if opp_success_override != null:
+		out["opp_pb_success_total"] = opp_success_override
+		var sv = out.get("saves")
+		out["save_share"] = (float(int(sv)) / float(int(opp_success_override))) if (sv != null and opp_success_override != null and int(opp_success_override) > 0) else null
+	return out
+
+func _build_special_factors(players: Dictionary, segments: Array, touches: Array, points: Array, pb_events: Array, parry_rule: Dictionary, version: String, version_ok_pb: bool) -> Dictionary:
+	var pts_by_rally := {}
+	for pt0 in points:
+		var rid0 := int(pt0.get("rally_id", 0))
+		if not pts_by_rally.has(rid0):
+			pts_by_rally[rid0] = pt0
+	var seg_meta: Array = []
+	for sg0 in segments:
+		seg_meta.append({"segment_id": str(sg0["segment_id"]), "team": int(sg0["team"]), "slot": int(sg0["slot"]), "name": str(sg0["name"]), "is_human": bool(sg0["is_human"]), "role": str(sg0.get("role", ""))})
+	# ---------------- 1) parry ----------------
+	var parry_seg := {}
+	for sm in seg_meta:
+		var sid := str(sm["segment_id"])
+		var p0: Dictionary = players.get(sid, {})
+		var fh0: Dictionary = p0.get("first_handling", {})
+		var pn := int(fh0.get("parry", 0))
+		var ft := int(p0.get("first_total", 0))
+		var fatk := pn + int(fh0.get("atk_first_slow", 0)) + int(fh0.get("atk_first_no_parry", 0))
+		var pr0 := _sf_parry_blank()
+		pr0["parry_n"] = pn; pr0["first_total"] = ft; pr0["first_attack_total"] = fatk
+		for k in _sf_meta(sm).keys():
+			pr0[k] = _sf_meta(sm)[k]
+		parry_seg[sid] = pr0
+	for tc in touches:
+		if str(tc.get("kind", "")) != "atk_first" or str(tc.get("handling_class", "")) != "parry":
+			continue
+		var sid2 := str(tc.get("segment_id", ""))
+		if not parry_seg.has(sid2):
+			var sg1 := _seg_for(segments, int(tc.get("team", 0)), int(tc.get("slot", 0)), int(tc.get("frame", 0)))
+			sid2 = str(sg1.get("segment_id", "")) if not sg1.is_empty() else ""
+		if not parry_seg.has(sid2):
+			continue
+		var rec_p: Dictionary = parry_seg[sid2]
+		var pt1 = pts_by_rally.get(int(tc.get("rally_id", 0)), {})
+		if pt1 is Dictionary and not (pt1 as Dictionary).is_empty():
+			if int((pt1 as Dictionary).get("win_team", 0)) == int(tc.get("team", 0)):
+				rec_p["rally_won"] = int(rec_p["rally_won"]) + 1
+			else:
+				rec_p["rally_lost"] = int(rec_p["rally_lost"]) + 1
+		else:
+			rec_p["outcome_unlinked"] = int(rec_p["outcome_unlinked"]) + 1
+	var parry_teams := {"1": _sf_parry_blank(), "2": _sf_parry_blank()}
+	parry_teams["1"]["team"] = 1; parry_teams["2"]["team"] = 2
+	var parry_by_team_human := {"1": {}, "2": {}}
+	var parry_by_human := {}
+	for sm in seg_meta:
+		var sid3 := str(sm["segment_id"])
+		var r1: Dictionary = parry_seg[sid3]
+		_sf_parry_finish(r1)
+		var tk0 := str(int(sm["team"]))
+		_sf_parry_add(parry_teams[tk0], r1)
+		if bool(sm["is_human"]) and str(sm["name"]) != "":
+			var nm0 := str(sm["name"])
+			if not parry_by_team_human[tk0].has(nm0):
+				var b := _sf_parry_blank(); b["name"] = nm0; b["team"] = int(sm["team"]); parry_by_team_human[tk0][nm0] = b
+			_sf_parry_add(parry_by_team_human[tk0][nm0], r1)
+			if not parry_by_human.has(nm0):
+				var b2 := _sf_parry_blank(); b2["name"] = nm0; b2["teams"] = []; parry_by_human[nm0] = b2
+			if not (int(sm["team"]) in parry_by_human[nm0]["teams"]):
+				parry_by_human[nm0]["teams"].append(int(sm["team"]))
+			_sf_parry_add(parry_by_human[nm0], r1)
+	var parry_global := _sf_parry_blank()
+	for tk1 in ["1", "2"]:
+		_sf_parry_finish(parry_teams[tk1]); _sf_parry_add(parry_global, parry_teams[tk1])
+		for nm1 in parry_by_team_human[tk1]:
+			_sf_parry_finish(parry_by_team_human[tk1][nm1])
+	for nm2 in parry_by_human:
+		_sf_parry_finish(parry_by_human[nm2])
+	_sf_parry_finish(parry_global)
+	var parry_gaps: Array = []
+	var unlinked_total := int(parry_global.get("outcome_unlinked", 0))
+	if unlinked_total > 0:
+		parry_gaps.append("有 %d 次弹反所在回合没有可对应的 points 记录（残局/截断/未结束回合），已计入 outcome_unlinked，不计入胜负。" % unlinked_total)
+	parry_gaps.append("回合胜负按 touch.rally_id 与 points.rally_id 对应后取 point.win_team；同一回合多次弹反各计 1 次并共享该回合胜负。first_total 为可判第一触处理数（包含拦网触球/一触攻球/可信 dig 处理；dig 不可信的 unknown 不计）；另给占一触攻球比例。")
+	var parry_out := {
+		"rule": parry_rule.duplicate(true),
+		"definitions": "弹反=第一触使用攻球动作(atk_first)且满足本回放版本的原生弹反击球条件（0.73.2+：对方击球者+来球>2000+不在严禁弹反区域；0.73.0/0.73.1：对方击球者+来球>1500；<0.73.0 旧兼容口径 in_speed>2000）。不包含二触攻(second_atk)、三触攻(attack)、补扣/探头等非第一触处理。",
+		"global": parry_global, "teams": parry_teams,
+		"by_segment": parry_seg, "by_team_human": parry_by_team_human, "by_human": parry_by_human,
+		"gaps": parry_gaps,
+	}
+	# ---------------- 2) perfect block touch ----------------
+	var pb_field_ok := not pb_events.is_empty()
+	var pb_seg_raw := {}
+	var pbs_seg_raw := {}
+	for sm in seg_meta:
+		pb_seg_raw[str(sm["segment_id"])] = {"observed": false, "success": 0, "failed": 0, "block_points_after_pb": 0, "pb_success_saved_by_opponent": 0, "pb_success_own_side_continued": 0, "pb_success_direct_block_point": 0, "pb_success_other_point": 0, "pb_success_unlinked": 0, "pb_success_unlinked_no_touch": 0, "pb_saved_then_pb_team_won": 0, "pb_saved_then_saver_team_won": 0, "pb_saved_then_unlinked": 0}
+		pbs_seg_raw[str(sm["segment_id"])] = {"saves": 0, "save_outcomes": {"saver_team_won": 0, "pb_team_won": 0, "unlinked": 0}, "save_touch_kinds": {}}
+	var block_idx_by_key := {}
+	for i0 in range(touches.size()):
+		var t0: Dictionary = touches[i0]
+		if str(t0.get("kind", "")) == "block":
+			var kk0 := "%d:%d" % [int(t0.get("team", 0)), int(t0.get("slot", 0))]
+			if not block_idx_by_key.has(kk0):
+				block_idx_by_key[kk0] = []
+			(block_idx_by_key[kk0] as Array).append(i0)
+	var saves_unattributed := 0
+	var pb_unattributed := 0
+	for pe in pb_events:
+		var val := int(pe.get("value", 0))
+		var tid1 := int(pe.get("team", 0)); var sl1 := int(pe.get("slot", 0)); var fr1 := int(pe.get("frame", 0))
+		var sgp := _seg_for(segments, tid1, sl1, fr1)
+		var segp := str(sgp.get("segment_id", "")) if not sgp.is_empty() else ""
+		pe["segment_id"] = segp
+		if segp == "" or not pb_seg_raw.has(segp):
+			pb_unattributed += 1
+			if val > 0 and segp == "":
+				# still a perfect block success for global counts? put into orphan counter below
+				pass
+		if val == 0:
+			continue
+		if segp != "" and pb_seg_raw.has(segp):
+			var rr0: Dictionary = pb_seg_raw[segp]
+			rr0["observed"] = true
+			if val > 0:
+				rr0["success"] = int(rr0["success"]) + 1
+			else:
+				rr0["failed"] = int(rr0["failed"]) + 1
+		if val < 0:
+			pe["outcome"] = "failed"
+			continue
+		# positive success: find matching block touch same team/slot; PB field update frames: touch in [pb-24, pb+2]
+		var key_s := "%d:%d" % [tid1, sl1]
+		var best_i := -1; var best_d := 9999
+		if block_idx_by_key.has(key_s):
+			for bi0 in block_idx_by_key[key_s]:
+				var bt0: Dictionary = touches[int(bi0)]
+				var df := int(bt0.get("frame", 0)) - fr1
+				if df >= -24 and df <= 2:
+					var ad := absi(df)
+					if ad < best_d:
+						best_d = ad; best_i = int(bi0)
+		if best_i < 0:
+			pe["outcome"] = "unlinked_no_touch"
+			if segp != "" and pb_seg_raw.has(segp):
+				pb_seg_raw[segp]["pb_success_unlinked"] = int(pb_seg_raw[segp]["pb_success_unlinked"]) + 1
+				pb_seg_raw[segp]["pb_success_unlinked_no_touch"] = int(pb_seg_raw[segp]["pb_success_unlinked_no_touch"]) + 1
+			continue
+		var bt: Dictionary = touches[best_i]
+		var rid1 := int(bt.get("rally_id", 0))
+		pe["linked_touch_index"] = best_i; pe["rally_id"] = rid1
+		var nt: Dictionary = {}
+		if best_i + 1 < touches.size():
+			var nx: Dictionary = touches[best_i + 1]
+			if int(nx.get("rally_id", -1)) == rid1:
+				nt = nx
+		var pt2 = pts_by_rally.get(rid1, {})
+		var pt_d: Dictionary = pt2 if pt2 is Dictionary else {}
+		var rr: Dictionary = pb_seg_raw[segp] if (segp != "" and pb_seg_raw.has(segp)) else {}
+		if not nt.is_empty():
+			if int(nt.get("team", 0)) != tid1:
+				pe["outcome"] = "saved_by_opponent"
+				if not rr.is_empty():
+					rr["pb_success_saved_by_opponent"] = int(rr["pb_success_saved_by_opponent"]) + 1
+					if pt_d.is_empty(): rr["pb_saved_then_unlinked"] = int(rr["pb_saved_then_unlinked"]) + 1
+					elif int(pt_d.get("win_team", 0)) == tid1: rr["pb_saved_then_pb_team_won"] = int(rr["pb_saved_then_pb_team_won"]) + 1
+					else: rr["pb_saved_then_saver_team_won"] = int(rr["pb_saved_then_saver_team_won"]) + 1
+				var nseg := str(nt.get("segment_id", ""))
+				if not pbs_seg_raw.has(nseg):
+					var nsg := _seg_for(segments, int(nt.get("team", 0)), int(nt.get("slot", 0)), int(nt.get("frame", 0)))
+					nseg = str(nsg.get("segment_id", "")) if not nsg.is_empty() else ""
+				if pbs_seg_raw.has(nseg):
+					var sr: Dictionary = pbs_seg_raw[nseg]
+					sr["saves"] = int(sr["saves"]) + 1
+					var nk := str(nt.get("kind", "other"))
+					sr["save_touch_kinds"][nk] = int(sr["save_touch_kinds"].get(nk, 0)) + 1
+					if pt_d.is_empty(): sr["save_outcomes"]["unlinked"] = int(sr["save_outcomes"]["unlinked"]) + 1
+					elif int(pt_d.get("win_team", 0)) == int(nt.get("team", 0)): sr["save_outcomes"]["saver_team_won"] = int(sr["save_outcomes"]["saver_team_won"]) + 1
+					else: sr["save_outcomes"]["pb_team_won"] = int(sr["save_outcomes"]["pb_team_won"]) + 1
+				else:
+					saves_unattributed += 1
+			else:
+				pe["outcome"] = "own_side_continued"
+				if not rr.is_empty():
+					rr["pb_success_own_side_continued"] = int(rr["pb_success_own_side_continued"]) + 1
+		else:
+			var is_direct := false
+			if not pt_d.is_empty() and str(pt_d.get("kind", "")) == "block":
+				var sc: Dictionary = pt_d.get("scorer", {}) if pt_d.get("scorer", {}) is Dictionary else {}
+				if int(pt_d.get("win_team", 0)) == tid1 and int(sc.get("team", -1)) == tid1 and int(sc.get("slot", -1)) == sl1:
+					is_direct = true
+			if is_direct:
+				pe["outcome"] = "direct_block_point"
+				if not rr.is_empty():
+					rr["pb_success_direct_block_point"] = int(rr["pb_success_direct_block_point"]) + 1
+					rr["block_points_after_pb"] = int(rr["block_points_after_pb"]) + 1
+			elif not pt_d.is_empty():
+				pe["outcome"] = "no_next_other_point"
+				if not rr.is_empty(): rr["pb_success_other_point"] = int(rr["pb_success_other_point"]) + 1
+			else:
+				pe["outcome"] = "unlinked_no_point"
+				if not rr.is_empty(): rr["pb_success_unlinked"] = int(rr["pb_success_unlinked"]) + 1
+	# finalize PB records per segment & aggregate
+	var pb_final_seg := {}
+	var pbs_final_seg := {}
+	for sm in seg_meta:
+		var sid4 := str(sm["segment_id"])
+		var meta4 := _sf_meta(sm)
+		var pf := _sf_pb_final(pb_seg_raw[sid4], meta4, pb_field_ok)
+		pb_final_seg[sid4] = pf
+		pbs_final_seg[sid4] = _sf_pbs_final(pbs_seg_raw[sid4], pf, meta4, pb_field_ok)
+	# generic containers
+	var pb_teams := {"1": {"1": []}, "2": {"2": []}}
+	var pb_team_models := {"1": {"team": 1}, "2": {"team": 2}}
+	var pb_team_human_recs := {"1": {}, "2": {}}
+	var pb_human_recs := {}
+	var pbs_team_human_recs := {"1": {}, "2": {}}
+	var pbs_human_recs := {}
+	for sm in seg_meta:
+		var sid5 := str(sm["segment_id"]); var tk5 := str(int(sm["team"]))
+		(pb_teams[tk5][tk5] as Array).append(pb_final_seg[sid5])
+		if bool(sm["is_human"]) and str(sm["name"]) != "":
+			var nm5 := str(sm["name"])
+			if not pb_team_human_recs[tk5].has(nm5):
+				pb_team_human_recs[tk5][nm5] = {"meta": {"name": nm5, "team": int(sm["team"])}, "pb": []}
+				pbs_team_human_recs[tk5][nm5] = {"meta": {"name": nm5, "team": int(sm["team"])}, "pb": [], "saves": []}
+			(pb_team_human_recs[tk5][nm5]["pb"] as Array).append(pb_final_seg[sid5])
+			(pbs_team_human_recs[tk5][nm5]["pb"] as Array).append(pb_final_seg[sid5])
+			(pbs_team_human_recs[tk5][nm5]["saves"] as Array).append(pbs_final_seg[sid5])
+			if not pb_human_recs.has(nm5):
+				pb_human_recs[nm5] = {"meta": {"name": nm5, "teams": []}, "pb": []}
+				pbs_human_recs[nm5] = {"meta": {"name": nm5, "teams": []}, "pb": [], "saves": []}
+			if not (int(sm["team"]) in pb_human_recs[nm5]["meta"]["teams"]):
+				pb_human_recs[nm5]["meta"]["teams"].append(int(sm["team"]))
+				pbs_human_recs[nm5]["meta"]["teams"].append(int(sm["team"]))
+			(pb_human_recs[nm5]["pb"] as Array).append(pb_final_seg[sid5])
+			(pbs_human_recs[nm5]["pb"] as Array).append(pb_final_seg[sid5])
+			(pbs_human_recs[nm5]["saves"] as Array).append(pbs_final_seg[sid5])
+	var pb_teams_out := {}
+	var pbs_teams_out := {}
+	for tk6 in ["1", "2"]:
+		pb_teams_out[tk6] = _sf_pb_agg(pb_teams[tk6][tk6], {"team": int(tk6)})
+		var opp := "2" if tk6 == "1" else "1"
+		# fill later after both computed (opp_pb success)
+	for tk7 in ["1", "2"]:
+		var opp7 := "2" if tk7 == "1" else "1"
+		var all_saves_recs: Array = []
+		for sm in seg_meta:
+			if str(int(sm["team"])) == tk7:
+				all_saves_recs.append(pbs_final_seg[str(sm["segment_id"])])
+		pbs_teams_out[tk7] = _sf_pbs_agg(all_saves_recs, pb_teams[tk7][tk7], {"team": int(tk7)}, pb_field_ok, pb_teams_out[opp7].get("success"))
+	var pb_by_team_human := {"1": {}, "2": {}}
+	var pbs_by_team_human := {"1": {}, "2": {}}
+	for tk8 in ["1", "2"]:
+		for nm8 in pb_team_human_recs[tk8]:
+			pb_by_team_human[tk8][nm8] = _sf_pb_agg(pb_team_human_recs[tk8][nm8]["pb"], {"name": nm8, "team": int(tk8)})
+			pbs_by_team_human[tk8][nm8] = _sf_pbs_agg(pbs_team_human_recs[tk8][nm8]["saves"], pbs_team_human_recs[tk8][nm8]["pb"], {"name": nm8, "team": int(tk8)}, pb_field_ok)
+	var pb_by_human := {}
+	var pbs_by_human := {}
+	for nm9 in pb_human_recs:
+		pb_by_human[nm9] = _sf_pb_agg(pb_human_recs[nm9]["pb"], pb_human_recs[nm9]["meta"])
+		pbs_by_human[nm9] = _sf_pbs_agg(pbs_human_recs[nm9]["saves"], pbs_human_recs[nm9]["pb"], pbs_human_recs[nm9]["meta"], pb_field_ok)
+	var pb_global := _sf_pb_agg([pb_teams_out["1"], pb_teams_out["2"]], {})
+	var pbs_global := _sf_pbs_agg([pbs_teams_out["1"], pbs_teams_out["2"]], [pb_teams_out["1"], pb_teams_out["2"]], {}, pb_field_ok)
+	if pb_field_ok:
+		pbs_global["opp_pb_success_total"] = pb_global.get("success")
+		var gs = pbs_global.get("saves")
+		pbs_global["save_share"] = (float(int(gs)) / float(int(pb_global["success"]))) if (gs != null and pb_global.get("success") != null and int(pb_global["success"]) > 0) else null
+	pbs_global["saves_unattributed"] = saves_unattributed
+	pb_global["field_observed"] = pb_field_ok
+	pb_global["version"] = version
+	pb_global["version_supports_field"] = bool(version_ok_pb)
+	var pb_gaps: Array = []
+	if not pb_field_ok:
+		if bool(version_ok_pb):
+			pb_gaps.append("本场未观察到 perfectBlock 非零字段（可能整场没有完美拦网结果，或字段未到达本回放）：各球员/队伍记为未观察，不补 0；不推断成功/失败/成功率或救起次数。")
+		else:
+			pb_gaps.append("该回放版本（%s）早于 0.72.10（或版本无法确认支持 perfectBlock）：无 perfectBlock 结果字段，完美拦网触球/拦网得分关联/救起完美拦网均不可评，不推断、不补 0。" % version)
+	else:
+		pb_gaps.append("perfectBlock 为原生稀疏结果字段：+1=完美拦网触球成功（时机/起跳窗口命中，≠拦网得分/≠拦死，也不保证球已经过网或本队得分）；-1=该次完美拦网窗口尝试失败（未形成完美拦网触球）。本场字段已观察到非零结果；只有观察到 ±1 的球员才给 success/failed/attempts/成功率，其余球员 success/failed/attempts/success_rate/block_points_after_pb 为 null（未观察，不当作 0 次或 0%）。")
+		pb_gaps.append("成功率分母=观察到该球员的 success+failed（结果次数，不是请求次数；回放未使用/未统计 perfectBlockRequest）；无尝试则 success_rate=null。")
+		pb_gaps.append("block_points_after_pb（完美拦网触球后直接形成的拦网得分）=point.kind=block 且得分归因到该次 perfectBlock 的同队同人、且该 PB 成功对应的拦网触球是该回合最后一次触球；属事件序列推断，不是官方联动字段。成功完美拦网也可能被对方下一触救起、弹回本方半场续防或未直接得分。")
+		if pb_unattributed > 0:
+			pb_gaps.append("有 %d 条 perfectBlock 原始事件未能归属到阵容时间段（未计入球员/队伍明细）。" % pb_unattributed)
+		if pbs_global.get("pb_success_total") != null and int(pbs_global["pb_success_total"]) != int(pb_global["success"]):
+			pb_gaps.append("警告：完美拦网触球汇总与事件级统计不一致（pb_success_events=%d，汇总 success=%s）。" % [pb_events.size(), str(pb_global["success"])])
+	var pb_out := {
+		"definitions": "完美拦网触球=回放原始 perfectBlock=+1（成功命中完美拦网时机/窗口）；-1=窗口尝试失败。它只是时机成功，不代表拦网得分、拦死或本队得分；真正的拦网得分仍以 points.kind=block 且归因到拦网人为准。",
+		"field_observed": pb_field_ok, "version": version, "version_supports_field": bool(version_ok_pb),
+		"global": pb_global, "teams": pb_teams_out,
+		"by_segment": pb_final_seg, "by_team_human": pb_by_team_human, "by_human": pb_by_human,
+		"gaps": pb_gaps,
+	}
+	# ---------------- 3) saving a perfect block ----------------
+	var pbs_gaps: Array = []
+	if not pb_field_ok:
+		pbs_gaps.append("无 perfectBlock 结果字段/未观察到字段：无法判定任何“救起完美拦网”，所有 saves/占比/后续归属为 null（不可评），不硬猜、不补 0。")
+	else:
+		pbs_gaps.append("救起完美拦网为 touches+perfectBlock 的序列推断（非官方字段）：对方某次 perfectBlock=+1 对应到同队同人拦网触球后，同一 rally 的紧邻下一次触球由被拦方（perfect block 所属队的对方）完成 → 该触球者记 1 次救起。只说明该触球发生、回合未在该触球前结束；不能区分 0.15s 完美拦网 dig 锁后补防/主动 dig/被动起球，回放也不提供触球者的主观意图。救起≠该方得分。")
+		pbs_gaps.append("“被拦方下一触”包括 dig、atk_first（一触攻球）等任何该方触球（记录在 save_touch_kinds）；若紧随的下一触仍为拦网方 → 记 pb_success_own_side_continued（球留在拦网方一侧续防，不是被对方救起）；若没有下一触 → 由该回合最后触球（拦网触球）与 point.kind/得分归属判定直接拦网得分或其他/无对应。")
+		pbs_gaps.append("救起后的最终归属只在 points 能按 rally_id 对应时统计（saver_team_won/pb_team_won）；无对应 point 记 unlinked。被救起占比：对拦网方/个人=saved_rate=被对方救起的 PB 成功数/该方/个人 PB 成功数；对被拦方/队伍=save_share=本队救起次数/对方 PB 成功数；无分母时 null。")
+		pbs_gaps.append("PB 成功事件与触球的对应：同队同人、kind=block、触球 frame ∈ [pb.frame−24, pb.frame+2] 取最近（与既有 PB 触球校正容差一致）；若找不到唯一/最近对应触球，记 pb_success_unlinked（不硬配）；本场未匹配触球的 PB 成功事件数见 global.pb_success_unlinked_no_touch。")
+		if saves_unattributed > 0:
+			pbs_gaps.append("有 %d 次救起未能归属到具体触球者时间段（仍计入全局 saved_total/saves 总数，队伍明细可能少计）。" % saves_unattributed)
+	var pbs_out := {
+		"definitions": "救起完美拦网=对方完美拦网触球(+1)后，同一 rally 内被拦方的下一名触球者把球触起/续上（序列推断，非官方字段；不区分 0.15s dig 锁后补防与主动/被动，救起≠得分）。",
+		"field_observed": pb_field_ok,
+		"global": pbs_global, "teams": pbs_teams_out,
+		"by_segment": pbs_final_seg, "by_team_human": pbs_by_team_human, "by_human": pbs_by_human,
+		"gaps": pbs_gaps,
+	}
+	return {"schema": "ba_special_factors/1", "version": version, "parry": parry_out, "perfect_block": pb_out, "perfect_block_saves": pbs_out}
