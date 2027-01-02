@@ -2,13 +2,29 @@ extends RefCounted
 ## BetterAnalysis report builder (pure): Markdown, self-contained HTML (inline CSS/SVG), in-game BBCode.
 ## All numbers come from ba_replay.gd analysis; style tags come read-only from style_snapshot.json (player_db snapshot).
 
-const REPORT_VERSION := "0.4.0"
+const REPORT_VERSION := "0.4.3"
 const DIM_LABEL := {"first_touch": "一触处理", "attack_type": "攻球类型", "landing": "落点倾向", "tempo": "节奏", "hit_position": "击球点", "second_touch": "二传/第二触", "speed": "球速"}
 const DIM_ORDER := ["first_touch", "attack_type", "landing", "tempo", "hit_position", "second_touch", "speed"]
 const TONE_LABEL_FIXED := "激情+轻松（7:3）"
 const HANDLING_CN := {"block": "拦网触球", "parry": "弹反", "atk_first_slow": "慢一触攻", "atk_first_no_parry": "禁区内一触攻（非弹反）", "active_air": "主动空中摘球", "active_ground": "主动地面摘球", "passive": "被动接球", "unknown": "未知（dig 不可信）", "defend": "站定防守", "body": "身体挡球"}
 const ZONE_CN := {"front": "前场（网底）", "mid": "中场", "back": "后场"}
 const ATK_CLASS_CN := {"Normal": "平扣(Normal)", "Kill": "钉地板(Kill)", "HighPass": "高过(HighPass)", "HighUnPass": "高过未过(HighUnPass)", "CustomAngle": "派生角度(CustomAngle)", "Unknown": "未知(Unknown)"}
+
+# ---------------------------------------------------------------- 0.4.3 special-factor actionable advice (parry / perfect block / perfect-block saves)
+# Thresholds are documented in README/CHANGELOG and the 0.4.3 probe; single-match observations are associations, not causal claims.
+const SF_PARRY_MIN_N := 6
+const SF_PARRY_HIGH_WR := 0.60
+const SF_PARRY_LOW_WR := 0.35
+const SF_PARRY_LOW_SHARE := 0.30
+const SF_PB_MIN_ATTEMPTS := 8
+const SF_PB_HIGH_SR := 0.55
+const SF_PB_LOW_SR := 0.40
+const SF_PB_HIGH_CONV := 0.40
+const SF_SAVES_MIN_N := 3
+const SF_SAVES_HIGH_CONV := 0.60
+const SF_SAVES_LOW_CONV := 0.35
+const SF_MAX_OTHER_SUGGESTIONS := 30
+
 
 var A: Dictionary
 var S: Dictionary
@@ -455,6 +471,7 @@ func _points_for_human(raw: String) -> Array:
 
 func _build_suggestions(rows_by_human: Dictionary) -> Array:
 	var cards: Array = []
+	var special_cards: Array = []
 	var summary: Dictionary = A["summary"]
 	var q: Dictionary = A["quality"]
 	var tone := TONE_LABEL_FIXED  # fixed 0.4.0 commentary tone; not user-selectable
@@ -576,15 +593,15 @@ func _build_suggestions(rows_by_human: Dictionary) -> Array:
 			elif top_tag == "摘球手":
 				ftxt = "主动空中/地面摘球共 %d 次（空中 %d / 地面 %d），一触主动性是亮点。保持主动迎球；若本场被动接球 %d 次偏多，可继续练习“先判断落点再移动”。" % [active_n, int(fh.get("active_air", 0)), int(fh.get("active_ground", 0)), passive_n]
 			elif top_tag == "被动接球":
-				ftxt = "本场多数一触为被动接球（%d 次，无匹配的主动 dig 动作），未匹配到 dig 的接球 %d 次。建议训练时先追求站稳/低位迎球，再练主动空中或地面摘球，让第一触更容易转化为二传可用球。" % [passive_n, int(fh.get("unknown", 0))]
+				ftxt = "本场多数一触为被动接球（%d 次，无匹配的主动防守起球动作），未匹配到防守起球动作的接球 %d 次。建议训练时先追求站稳/低位迎球，再练主动空中或地面摘球，让第一触更容易转化为二传可用球。" % [passive_n, int(fh.get("unknown", 0))]
 			elif top_tag == "未知":
 				ftxt = "本场一触样本虽够，但多数为未知分类，建议参考 player_db 的原始一触口径，而非仅看本报告简化分类。"
 			else:
 				ftxt = "一触类型以 %s 为主。建议继续巩固该处理，并把第二触（%d 次）与后续进攻质量一起复盘。" % [top_tag, int(cur["second_n"])]
-			hc.append({"category": "一触/防守", "title": ftitle, "text": ftxt + ("（注：本报告一触为简化分类：block/parry/atk_first_slow/atk_first_no_parry/主动摘球/被动接球/未知；不等同 player_db 的 defend/body 细分；弹反阈值/禁区按回放版本口径，详见数据缺口。）"), "evidence": _event_evidence_texts(raw, "dig", 2) + _event_evidence_texts(raw, "block", 1), "sample_n": int(cur["first_n"]), "confidence": "中（可信 dig 动作=%d；BA 简化一触分类）" % int(h["dig_actions"])})
+			hc.append({"category": "一触/防守", "title": ftitle, "text": ftxt + ("（注：本报告一触为简化分类：拦网触球/弹反/慢一触攻/禁区内一触攻/主动摘球/被动接球/未知；不等同 player_db 的防守触球/身体挡球细分；弹反阈值/禁区按回放版本口径，详见数据缺口。）"), "evidence": _event_evidence_texts(raw, "dig", 2) + _event_evidence_texts(raw, "block", 1), "sample_n": int(cur["first_n"]), "confidence": "中（可信防守起球动作=%d；BA 简化一触分类）" % int(h["dig_actions"])})
 		elif int(h["touches"].get("dig", 0)) > 0 or int(cur["first_n"]) == 0:
 			var dig_touches := int(h["touches"].get("dig", 0))
-			hc.append({"category": "一触/防守", "title": "%s：本场 dig 动作不可信/为 0，一触先不下结论" % raw, "text": "本场该玩家 dig 动作为 %d 条（可信 dig=%d），但规则上有 %d 次接球/防守类触球；dig=0 不等于没防守，可能是旧版自录缺失或未记录。建议用包含可信 dig 的录制（0.72.10+ 权威主机/自录，或 BR 0.4+ 权威自录）复测一传；本报告不把缺少 dig 的接球硬判成张臂/站定。" % [int(h["dig_actions"]), int(h["dig_actions"]), dig_touches], "evidence": _event_evidence_texts(raw, "dig", 2), "sample_n": dig_touches, "confidence": "高（数据缺口）"})
+			hc.append({"category": "一触/防守", "title": "%s：本场防守起球动作不可信/为 0，一触先不下结论" % raw, "text": "本场该玩家防守起球动作为 %d 条（可信 %d 条），但规则上有 %d 次接球/防守类触球；防守起球为 0 不等于没防守，可能是旧版自录缺失或未记录。建议用包含可信防守起球记录的录制（0.72.10+ 权威主机/自录，或 BR 0.4+ 权威自录）复测一传；本报告不把缺少防守起球记录的接球硬判成张臂/站定。" % [int(h["dig_actions"]), int(h["dig_actions"]), dig_touches], "evidence": _event_evidence_texts(raw, "dig", 2), "sample_n": dig_touches, "confidence": "高（数据缺口）"})
 		# 5) second touch
 		if int(cur["second_n"]) >= 5:
 			var ss := int(cur["second_set"]); var sa := int(cur["second_atk"]); var set_share := float(cur["second_set_share"])
@@ -622,21 +639,35 @@ func _build_suggestions(rows_by_human: Dictionary) -> Array:
 			c["prio"] = _suggestion_prio(c)
 		hc.sort_custom(func(x, y): return int(x["prio"]) > int(y["prio"]))
 		by_human[raw] = hc
+		# 0.4.3: every human gets three first-class special-factor action cards (never capped away).
+		var sc: Array = [_sf_hcard_parry(raw, h), _sf_hcard_pb(raw, h), _sf_hcard_saves(raw, h)]
+		for c_sf in sc:
+			c_sf["group"] = "special"
+			special_cards.append(c_sf)
 	if cards.is_empty() and by_human.is_empty():
 		cards.append({"category": "复盘", "title": "本场可先看逐球时间轴与关键回合", "text": "没有足够的单场样本触发技法建议；先按时间轴复盘关键回合，不用单场强行下结论。", "evidence": ["总回合 %d" % int(summary.get("points_total", 0))], "sample_n": int(summary.get("points_total", 0)), "confidence": "高"})
+	var other_cards: Array = []
+	for c0 in cards:
+		c0["group"] = "other"
+		other_cards.append(c0)
 	if not by_human.is_empty():
 		var r := 0
-		while cards.size() < 12:
+		while other_cards.size() < SF_MAX_OTHER_SUGGESTIONS:
 			var added := false
 			for h in HUMANS:
 				var arr: Array = by_human.get(str(h["name"]), [])
 				if r < arr.size():
-					cards.append(arr[r])
+					var oc: Dictionary = arr[r]
+					oc["group"] = "other"
+					other_cards.append(oc)
 					added = true
-					if cards.size() >= 12: break
+					if other_cards.size() >= SF_MAX_OTHER_SUGGESTIONS: break
 			if not added: break
 			r += 1
-	return cards.slice(0, 12)
+	var out_cards: Array = []
+	for csp in special_cards: out_cards.append(csp)
+	for co in other_cards: out_cards.append(co)
+	return out_cards
 
 func _suggestion_prio(c: Dictionary) -> int:
 	var n := int(c.get("sample_n", 0))
@@ -647,6 +678,9 @@ func _suggestion_prio(c: Dictionary) -> int:
 		"第二触": return 78 + mini(n, 50)
 		"节奏": return 66 + mini(n, 50)
 		"风格标签": return 45 + mini(n, 20)
+		"弹反": return 240
+		"完美拦网": return 235
+		"接起完美拦网": return 230
 	return 40
 
 func _atk_class_summary(attacks: Dictionary) -> String:
@@ -921,8 +955,21 @@ func _render_md(R: Dictionary) -> String:
 		L.append("")
 	L.append("### 本场可执行建议（先看这里）")
 	L.append("")
+	L.append("> 先看每名真人的专项建议（弹反 / 完美拦网 / 接起完美拦网（救起），每名真人 3 张、按本场数据分档），再看原有维度建议。" + _sf_method_note())
+	L.append("")
+	var sg_special_seen := false
+	var sg_other_seen := false
 	for i in range(R["suggestions"].size()):
 		var sg: Dictionary = R["suggestions"][i]
+		var sg_grp := str(sg.get("group", "other"))
+		if sg_grp == "special" and not sg_special_seen:
+			sg_special_seen = true
+			L.append("#### 专项建议（每名真人 3 张：弹反 · 完美拦网 · 接起完美拦网（救起））")
+			L.append("")
+		elif sg_grp == "other" and not sg_other_seen:
+			sg_other_seen = true
+			L.append("#### 其余建议（原有维度，按优先级轮换；专项卡不占此上限）")
+			L.append("")
 		L.append("**建议 %d｜%s — %s**" % [i + 1, str(sg["category"]), str(sg["title"])])
 		L.append("")
 		L.append(str(sg["text"]))
@@ -1188,8 +1235,18 @@ func _render_html(R: Dictionary) -> String:
 		H.append("<div class=\"teamcard %s\"><h4>%s ｜ 录制内得分</h4><div class=\"teamscore\">%d <small>分（扣球 %d · 拦网 %d · ACE/发球类 %d · 其他/未细分 %d）</small></div><div class=\"small muted\">触球 %d 次；发球触球 %d；二传触球 %d。</div></div>" % [("red" if t == 1 else "blue"), _esc(_team_prefix(t)), int(tt.get("points", 0)), int(tt.get("shoot", 0)), int(tt.get("block", 0)), int(tt.get("ace", 0)), int(tt.get("other", 0)), int(tt.get("touches", 0)), int(tt.get("serves", 0)), int(tt.get("sets", 0))])
 	H.append("</div>")
 	H.append("<p class=\"small muted\">风格标签只读 player_db 快照：%d 名玩家 / %d 场有效对局（快照生成 %s）。本报告不写入数据库、不联网、不修改游戏状态。</p>" % [int(R["snapshot_players"]), int(R["snapshot_matches"]), _esc(str(R["snapshot_generated_at"]))])
+	H.append("<p class=\"small muted\">先看每名真人的专项建议（弹反 / 完美拦网 / 接起完美拦网（救起），每名真人 3 张、按本场数据分档），再看原有维度建议。%s</p>" % _esc(_sf_method_note()))
+	var h_special_seen := false
+	var h_other_seen := false
 	for i in range(R["suggestions"].size()):
 		var sg: Dictionary = R["suggestions"][i]
+		var h_grp := str(sg.get("group", "other"))
+		if h_grp == "special" and not h_special_seen:
+			h_special_seen = true
+			H.append("<h3>专项建议（每名真人 3 张：弹反 · 完美拦网 · 接起完美拦网（救起））</h3>")
+		elif h_grp == "other" and not h_other_seen:
+			h_other_seen = true
+			H.append("<h3>其余建议（原有维度，按优先级轮换；专项卡不占此上限）</h3>")
 		H.append("<div class=\"sug\"><div class=\"cat\">建议 %d · %s</div><h4>%s</h4><p>%s</p><div class=\"ev\">样本 n=%s ｜ 可信度：%s ｜ 证据：%s</div></div>" % [i + 1, _esc(str(sg["category"])), _esc(str(sg["title"])), _esc(str(sg["text"])), _esc(str(sg["sample_n"])), _esc(str(sg["confidence"])), _esc("；".join(PackedStringArray(sg["evidence"])))])
 	H.append("</section>")
 	# 1 sets + charts
@@ -1331,8 +1388,18 @@ func _render_bbcode(R: Dictionary) -> String:
 		B.append(_sfl)
 	B.append("")
 	B.append("[b]③ 可执行建议（附样本/证据）[/b]")
+	B.append("[color=#a9b8ca]先看每名真人的专项建议（弹反 / 完美拦网 / 接起完美拦网（救起），每名真人 3 张、按本场数据分档），再看原有维度建议。%s[/color]" % _bb(_sf_method_note()))
+	var b_special_seen := false
+	var b_other_seen := false
 	for i in range(R["suggestions"].size()):
 		var sg: Dictionary = R["suggestions"][i]
+		var b_grp := str(sg.get("group", "other"))
+		if b_grp == "special" and not b_special_seen:
+			b_special_seen = true
+			B.append("[color=#7fd7ff][b]【专项建议（每名真人 3 张：弹反 · 完美拦网 · 接起完美拦网（救起））】[/b][/color]")
+		elif b_grp == "other" and not b_other_seen:
+			b_other_seen = true
+			B.append("[color=#7fd7ff][b]【其余建议（原有维度，按优先级轮换；专项卡不占此上限）】[/b][/color]")
 		B.append("[color=#ffab8f][b]%d｜%s[/b][/color] [b]%s[/b]" % [i + 1, _bb(str(sg["category"])), _bb(str(sg["title"]))])
 		B.append(_bb(str(sg["text"])))
 		B.append("[color=#a9b8ca]样本 n=%s ｜ 可信度：%s ｜ 证据：%s[/color]" % [_bb(str(sg["sample_n"])), _bb(str(sg["confidence"])), _bb("；".join(PackedStringArray(sg["evidence"])))])
@@ -1395,9 +1462,19 @@ func _render_plain(R: Dictionary) -> String:
 	for _sfl in _sf_compact_lines(false):
 		P.append(_sfl)
 	P.append("")
-	P.append("【可执行建议】")
+	P.append("【可执行建议（先看这里）】")
+	P.append("先看每名真人的专项建议（弹反 / 完美拦网 / 接起完美拦网（救起），每名真人 3 张、按本场数据分档），再看原有维度建议。" + _sf_method_note())
+	var p_special_seen := false
+	var p_other_seen := false
 	for i in range(R["suggestions"].size()):
 		var sg: Dictionary = R["suggestions"][i]
+		var p_grp := str(sg.get("group", "other"))
+		if p_grp == "special" and not p_special_seen:
+			p_special_seen = true
+			P.append("【专项建议（每名真人 3 张：弹反 · 完美拦网 · 接起完美拦网（救起））】")
+		elif p_grp == "other" and not p_other_seen:
+			p_other_seen = true
+			P.append("【其余建议（原有维度，按优先级轮换；专项卡不占此上限）】")
 		P.append("%d. [%s] %s" % [i + 1, str(sg["category"]), str(sg["title"])])
 		P.append("   " + str(sg["text"]))
 		P.append("   样本 n=%s ｜ 可信度：%s ｜ 证据：%s" % [str(sg["sample_n"]), str(sg["confidence"]), "；".join(PackedStringArray(sg["evidence"]))])
@@ -1488,12 +1565,17 @@ func _sf_n(v) -> String:
 func _sf_pctv(v) -> String:
 	return "—" if v == null else ("%.1f%%" % (float(v) * 100.0))
 
-func _sf_kinds(k) -> String:
+func _sf_kinds(k, raw_dig: bool = false) -> String:
 	if not (k is Dictionary) or (k as Dictionary).is_empty():
 		return "—"
+	var labels := {"atk_first": "一触攻球", "dig": "防守起球", "second_atk": "二触攻球", "attack": "三触攻球", "third_other": "第三触其他", "other": "其他", "block": "拦网触球", "set": "二传", "serve": "发球"}
 	var parts: Array = []
 	for kk in k:
-		parts.append("%s %d" % [str(kk), int(k[kk])])
+		var label := str(labels.get(str(kk), str(kk)))
+		var piece := "%s %d 次" % [label, int(k[kk])]
+		if raw_dig and str(kk) == "dig":
+			piece += "（dig）"
+		parts.append(piece)
 	return "、".join(PackedStringArray(parts))
 
 func _sf_outcome(s: Dictionary, key: String) -> String:
@@ -1515,7 +1597,7 @@ func _sf_intro_lines() -> Array:
 	return [
 		"- **弹反**：第一触用攻球动作(atk_first)且满足回放版本规则（0.73.2+：对方击球者+来球>2000+不在严禁弹反区域；0.73.0/0.73.1：对方击球者+>1500；旧版沿用兼容口径）；不含二触攻/三触攻/补扣/探头。占比：占可判一触=弹反/`first_total`（拦网触球+一触攻球+可信 dig 处理；unknown 不计）；占一触攻球=弹反/(弹反+慢一触攻+禁区一触攻)。回合胜负只在弹反所在 rally 能对应到 points 时统计，否则计入未对应。",
 		"- **完美拦网触球**：仅指原生 `perfectBlock=+1`（完美时机/起跳窗口命中），**不是拦网得分、也不等于拦死/球已过网/本队得分**；`-1` 为窗口尝试失败。成功率只在观察到 ±1 的球员上计算：success/(success+failed)；未观察到字段/旧版无字段/该球员无 ±1 记录时不给 0，显示“—”，分母为 0 时 success_rate=null。`直接拦网得分`单列：point.kind=block 且得分归因到同队同人的该次完美拦网触球、且它是该回合最后一次触球（事件序列推断，非官方联动字段）。",
-		"- **救起完美拦网**：对方某次完美拦网触球(+1)后，同一 rally 内被拦方（PB 队的对方）的下一名触球者把球触起 → 该触球者记 1 次救起（`touches+pb_events` 序列推断，非官方字段）。不能区分 0.15s 完美拦网 dig 锁后的补防与主动/被动 dig；**救起≠该方得分**。救起后回合归属按 points 对应取最终得分方，无对应记未对应；若下一触仍是拦网方→“本方续防”（不是被对方救起）；若没有下一触→按 point.kind/归属判直接拦网得分、其他得分或未对应。",
+		"- **接起完美拦网（救起）**（原称“救起完美拦网”，同一指标；JSON 字段仍为 `perfect_block_saves`）：对方某次完美拦网触球(+1)后，同一 rally 内被拦方（PB 队的对方）的下一名触球者把球触起 → 该触球者记 1 次接起（救起）（`touches+pb_events` 序列推断，非官方字段）。不能区分 0.15s 完美拦网 dig 锁后的补防与主动/被动 dig；**接起（救起）≠该方得分**。接起后回合归属按 points 对应取最终得分方，无对应记未对应；若下一触仍是拦网方→“本方续防”（不是被对方接起）；若没有下一触→按 point.kind/归属判直接拦网得分、其他得分或未对应。",
 	]
 
 func _sf_global_lines() -> Array:
@@ -1528,16 +1610,18 @@ func _sf_global_lines() -> Array:
 	var sg: Dictionary = sf.get("perfect_block_saves", {}).get("global", {})
 	var L: Array = []
 	L.append("- **全场合计 · 弹反**：%s 次；占可判一触 %s（%s/%s）；占一触攻球 %s（%s/%s）；回合胜 %s / 负 %s / 未对应 %s。" % [_sf_n(pg.get("parry_n")), _sf_pctv(pg.get("parry_share")), _sf_n(pg.get("parry_n")), _sf_n(pg.get("first_total")), _sf_pctv(pg.get("parry_share_of_first_attacks")), _sf_n(pg.get("parry_n")), _sf_n(pg.get("first_attack_total")), _sf_n(pg.get("rally_won")), _sf_n(pg.get("rally_lost")), _sf_n(pg.get("outcome_unlinked"))])
-	L.append("- **全场合计 · 完美拦网触球**：成功(+1) %s / 失败(-1) %s / 观察到尝试 %s；成功率 %s；直接拦网得分 %s；被对方救起 %s（%s）；本方续防 %s；其他得分 %s / 无对应 %s。" % [_sf_n(bg.get("success")), _sf_n(bg.get("failed")), _sf_n(bg.get("attempts")), _sf_pctv(bg.get("success_rate")), _sf_n(bg.get("block_points_after_pb")), _sf_n(bg.get("pb_success_saved_by_opponent")), _sf_pctv(bg.get("saved_rate")), _sf_n(bg.get("pb_success_own_side_continued")), _sf_n(bg.get("pb_success_other_point")), _sf_n(bg.get("pb_success_unlinked"))])
-	L.append("- **全场合计 · 救起完美拦网**：救起 %s 次（占全部 PB 成功触球 %s）；救起后救方最终得分 %s / PB 方最终得分 %s / 未对应 %s；救起触球类型：%s。" % [_sf_n(sg.get("saves")), _sf_pctv(sg.get("save_share")), _sf_outcome(sg, "saver_team_won"), _sf_outcome(sg, "pb_team_won"), _sf_outcome(sg, "unlinked"), _sf_kinds(sg.get("save_touch_kinds"))])
+	L.append("- **全场合计 · 完美拦网触球**：成功(+1) %s / 失败(-1) %s / 观察到尝试 %s；成功率 %s；直接拦网得分 %s；被对方接起（救起）%s（%s）；本方续防 %s；其他得分 %s / 无对应 %s。" % [_sf_n(bg.get("success")), _sf_n(bg.get("failed")), _sf_n(bg.get("attempts")), _sf_pctv(bg.get("success_rate")), _sf_n(bg.get("block_points_after_pb")), _sf_n(bg.get("pb_success_saved_by_opponent")), _sf_pctv(bg.get("saved_rate")), _sf_n(bg.get("pb_success_own_side_continued")), _sf_n(bg.get("pb_success_other_point")), _sf_n(bg.get("pb_success_unlinked"))])
+	L.append("- **全场合计 · 接起完美拦网（救起）**：接起 %s 次（即原救起指标，占全部完美拦网成功触球 %s）；接起后接起方最终得分 %s / 拦网方最终得分 %s / 未对应 %s；接起触球类型：%s。" % [_sf_n(sg.get("saves")), _sf_pctv(sg.get("save_share")), _sf_outcome(sg, "saver_team_won"), _sf_outcome(sg, "pb_team_won"), _sf_outcome(sg, "unlinked"), _sf_kinds(sg.get("save_touch_kinds"))])
 	return L
 
 func _sf_md_lines() -> Array:
 	var m := _sf_rows()
 	if not bool(m["ok"]):
-		return ["## 4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网", "", "- 本报告未包含 `special_factors`（分析器版本过旧或分析失败），本节不可用。"]
-	var L: Array = ["## 4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网", ""]
-	L.append("> 专节读法：弹反/完美拦网/救起完美拦网均为回放事件链规则推断；完美拦网触球不等于拦网得分；救起完美拦网不等于得分。未观察/无分母显示“—”，不补 0。")
+		return ["## 4.5 专项因素：弹反 · 完美拦网 · 接起完美拦网（救起）", "", "- 本报告未包含 `special_factors`（分析器版本过旧或分析失败），本节不可用。"]
+	var L: Array = ["## 4.5 专项因素：弹反 · 完美拦网 · 接起完美拦网（救起）", ""]
+	L.append("> 专节读法：弹反/完美拦网/接起完美拦网（救起，即原“救起完美拦网”，同一指标；JSON 字段仍为 `perfect_block_saves`）均为回放事件链规则推断；完美拦网触球不等于拦网得分；接起完美拦网不等于得分。未观察/无分母显示“—”，不补 0。")
+	L.append("")
+	for ax in _sf_action_lines(): L.append(ax)
 	L.append("")
 	for ln in _sf_global_lines(): L.append(ln)
 	L.append("")
@@ -1558,7 +1642,7 @@ func _sf_md_lines() -> Array:
 		L.append("")
 		L.append("**完美拦网触球（perfectBlock；+1 时机命中≠拦网得分）**")
 		L.append("")
-		L.append("| 对象 | 成功(+1) | 失败(-1) | 观察尝试 | 成功率 | 直接拦网得分 | 被对方救起 | 被救起率 | 本方续防 | 其他得分 | 无对应 |")
+		L.append("| 对象 | 成功(+1) | 失败(-1) | 观察尝试 | 成功率 | 直接拦网得分 | 被对方接起（救起） | 被接起率 | 本方续防 | 其他得分 | 无对应 |")
 		L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 		var pb_t: Dictionary = tr["pb"]
 		L.append("| **全队（含人机）** | %s |" % " | ".join(PackedStringArray(_sf_pb_cells(pb_t))))
@@ -1567,9 +1651,9 @@ func _sf_md_lines() -> Array:
 		for ar2 in m["ai"][ts]:
 			L.append("| %s | %s |" % [_md_cell(str(ar2["name"])), " | ".join(PackedStringArray(_sf_pb_cells(ar2["pb"])))])
 		L.append("")
-		L.append("**救起完美拦网（被拦方下一触把球续起；序列推断）**")
+		L.append("**接起完美拦网（救起）（被拦方下一触把球续起；序列推断）**")
 		L.append("")
-		L.append("| 对象 | 救起次数 | 救起触球类型 | 救起后本队最终得分 | 救起后 PB 方最终得分 | 未对应 | 救起/对方 PB 成功（仅队伍） |")
+		L.append("| 对象 | 接起次数 | 接起触球类型 | 接起后本队最终得分 | 接起后 拦网方最终得分 | 未对应 | 接起/对方完美拦网成功（仅队伍） |")
 		L.append("|---|---:|---|---:|---:|---:|---|")
 		var sv: Dictionary = tr["saves"]
 		var sv_note := "—"
@@ -1588,17 +1672,21 @@ func _sf_md_lines() -> Array:
 		var gl = m["sf"].get(sec, {}).get("gaps", [])
 		if gl is Array:
 			for g in gl:
-				L.append("- " + str(g))
+				L.append("- " + _sf_localize_gaps(str(g)))
 	L.append("")
 	return L
 
 func _sf_html_block() -> String:
 	var m := _sf_rows()
-	var H: Array = ["<section><h2>4.5 专项因素：弹反 · 完美拦网 · 救起完美拦网</h2>"]
+	var H: Array = ["<section><h2>4.5 专项因素：弹反 · 完美拦网 · 接起完美拦网（救起）</h2>"]
 	if not bool(m["ok"]):
 		H.append("<p class=\"small muted\">本报告未包含 <code>special_factors</code>（分析器版本过旧或分析失败），本节不可用。</p></section>")
 		return "\n".join(PackedStringArray(H))
-	H.append("<p class=\"small muted\">专节读法：弹反/完美拦网/救起完美拦网均为回放事件链规则推断；完美拦网触球不等于拦网得分；救起完美拦网不等于得分。未观察/无分母显示“—”，不补 0。</p>")
+	H.append("<p class=\"small muted\">专节读法：弹反/完美拦网/接起完美拦网（救起，即原“救起完美拦网”，同一指标；JSON 字段仍为 <code>perfect_block_saves</code>）均为回放事件链规则推断；完美拦网触球不等于拦网得分；接起完美拦网不等于得分。未观察/无分母显示“—”，不补 0。</p>")
+	H.append("<div class=\"callout\"><b>怎么用（行动建议）</b><ul class=\"gaps\">")
+	for ax in _sf_action_lines():
+		H.append("<li>%s</li>" % _esc(str(ax).replace("**", "").trim_prefix("- ")))
+	H.append("</ul></div>")
 	H.append("<ul class=\"gaps\">")
 	for ln in _sf_global_lines():
 		H.append("<li>%s</li>" % _esc(str(ln).replace("**", "").trim_prefix("- ")))
@@ -1622,7 +1710,7 @@ func _sf_html_block() -> String:
 			H.append("<tr>" + "".join(PackedStringArray(row2.map(func(x): return "<td class=\"num\">%s</td>" % x if x != row2[0] else "<td>%s</td>" % x))) + "</tr>")
 		H.append("</tbody></table></div>")
 		H.append("<p class=\"small muted\"><b>完美拦网触球（perfectBlock；+1 时机命中≠拦网得分）</b></p>")
-		H.append("<div class=\"tablewrap\"><table><thead><tr><th>完美拦网 · 对象</th><th class=\"num\">成功(+1)</th><th class=\"num\">失败(-1)</th><th class=\"num\">观察尝试</th><th class=\"num\">成功率</th><th class=\"num\">直接拦网得分</th><th class=\"num\">被对方救起</th><th class=\"num\">被救起率</th><th class=\"num\">本方续防</th><th class=\"num\">其他得分</th><th class=\"num\">无对应</th></tr></thead><tbody>")
+		H.append("<div class=\"tablewrap\"><table><thead><tr><th>完美拦网 · 对象</th><th class=\"num\">成功(+1)</th><th class=\"num\">失败(-1)</th><th class=\"num\">观察尝试</th><th class=\"num\">成功率</th><th class=\"num\">直接拦网得分</th><th class=\"num\">被对方接起（救起）</th><th class=\"num\">被接起率</th><th class=\"num\">本方续防</th><th class=\"num\">其他得分</th><th class=\"num\">无对应</th></tr></thead><tbody>")
 		var pbt: Dictionary = tr["pb"]
 		var brow := ["<b>全队（含人机）</b>"]
 		for c4 in _sf_pb_cells(pbt): brow.append(_esc(str(c4)))
@@ -1636,8 +1724,8 @@ func _sf_html_block() -> String:
 			for c6 in _sf_pb_cells(ar2["pb"]): row4.append(_esc(str(c6)))
 			H.append("<tr>" + "".join(PackedStringArray(row4.map(func(x): return "<td class=\"num\">%s</td>" % x if x != row4[0] else "<td>%s</td>" % x))) + "</tr>")
 		H.append("</tbody></table></div>")
-		H.append("<p class=\"small muted\"><b>救起完美拦网（被拦方下一触把球续起；序列推断）</b></p>")
-		H.append("<div class=\"tablewrap\"><table><thead><tr><th>救起 · 对象</th><th class=\"num\">救起次数</th><th>救起触球类型</th><th class=\"num\">救起后本队最终得分</th><th class=\"num\">救起后 PB 方最终得分</th><th class=\"num\">未对应</th><th>救起/对方 PB 成功（仅队伍）</th></tr></thead><tbody>")
+		H.append("<p class=\"small muted\"><b>接起完美拦网（救起）（被拦方下一触把球续起；序列推断）</b></p>")
+		H.append("<div class=\"tablewrap\"><table><thead><tr><th>接起 · 对象</th><th class=\"num\">接起次数</th><th>接起触球类型</th><th class=\"num\">接起后本队最终得分</th><th class=\"num\">接起后 拦网方最终得分</th><th class=\"num\">未对应</th><th>接起/对方完美拦网成功（仅队伍）</th></tr></thead><tbody>")
 		var sv: Dictionary = tr["saves"]
 		var sv_note := "—"
 		if sv.get("save_share") != null:
@@ -1664,7 +1752,7 @@ func _sf_html_block() -> String:
 		var gl = m["sf"].get(sec, {}).get("gaps", [])
 		if gl is Array:
 			for g in gl:
-				H.append("<li>%s</li>" % _esc(str(g)))
+				H.append("<li>%s</li>" % _esc(_sf_localize_gaps(str(g))))
 	H.append("</ul></section>")
 	return "\n".join(PackedStringArray(H))
 
@@ -1672,10 +1760,13 @@ func _sf_compact_lines(bb: bool) -> Array:
 	var m := _sf_rows()
 	var esc := Callable(self, "_bb") if bb else Callable(self, "_sf_plain")
 	var L: Array = []
-	L.append("[b]专项因素（4.5）：弹反 · 完美拦网 · 救起完美拦网[/b]" if bb else "【专项因素（4.5）：弹反 · 完美拦网 · 救起完美拦网】")
+	L.append("[b]专项因素（4.5）：弹反 · 完美拦网 · 接起完美拦网（救起）[/b]" if bb else "【专项因素（4.5）：弹反 · 完美拦网 · 接起完美拦网（救起）】")
 	if not bool(m["ok"]):
 		L.append("本报告未包含 special_factors（分析器版本过旧或分析失败），本节不可用。")
 		return L
+	for ax in _sf_action_lines():
+		var sax := str(ax).trim_prefix("- ").replace("**", "")
+		L.append(sax if not bb else esc.call(sax))
 	for gl in _sf_global_lines():
 		var s1 := str(gl).trim_prefix("- ").replace("**", "")
 		L.append(s1 if not bb else esc.call(s1))
@@ -1691,29 +1782,29 @@ func _sf_compact_lines(bb: bool) -> Array:
 			if int(ar["parry"].get("parry_n", 0)) > 0:
 				L.append("  · %s：弹反 %s 次，占可判一触 %s，占一触攻球 %s；回合胜/负/未对应 %s/%s/%s" % [str(ar["name"]), _sf_n(ar["parry"].get("parry_n")), _sf_pctv(ar["parry"].get("parry_share")), _sf_pctv(ar["parry"].get("parry_share_of_first_attacks")), _sf_n(ar["parry"].get("rally_won")), _sf_n(ar["parry"].get("rally_lost")), _sf_n(ar["parry"].get("outcome_unlinked"))])
 		var pb: Dictionary = tr["pb"]
-		L.append("完美拦网触球｜全队：+1 %s / -1 %s / 观察尝试 %s，成功率 %s；直接拦网得分 %s；被对方救起 %s（%s）；本方续防 %s；其他得分 %s / 无对应 %s" % [_sf_n(pb.get("success")), _sf_n(pb.get("failed")), _sf_n(pb.get("attempts")), _sf_pctv(pb.get("success_rate")), _sf_n(pb.get("block_points_after_pb")), _sf_n(pb.get("pb_success_saved_by_opponent")), _sf_pctv(pb.get("saved_rate")), _sf_n(pb.get("pb_success_own_side_continued")), _sf_n(pb.get("pb_success_other_point")), _sf_n(pb.get("pb_success_unlinked"))])
+		L.append("完美拦网触球｜全队：+1 %s / -1 %s / 观察尝试 %s，成功率 %s；直接拦网得分 %s；被对方接起（救起）%s（%s）；本方续防 %s；其他得分 %s / 无对应 %s" % [_sf_n(pb.get("success")), _sf_n(pb.get("failed")), _sf_n(pb.get("attempts")), _sf_pctv(pb.get("success_rate")), _sf_n(pb.get("block_points_after_pb")), _sf_n(pb.get("pb_success_saved_by_opponent")), _sf_pctv(pb.get("saved_rate")), _sf_n(pb.get("pb_success_own_side_continued")), _sf_n(pb.get("pb_success_other_point")), _sf_n(pb.get("pb_success_unlinked"))])
 		for hr2 in m["humans"][ts]:
 			var hb: Dictionary = hr2["pb"]
 			if bool(hb.get("observed", false)):
-				L.append("  · %s：+1 %s / -1 %s / 尝试 %s，成功率 %s；直接拦网得分 %s；被对方救起 %s（%s）；本方续防 %s；其他得分 %s / 无对应 %s" % [str(hr2["name"]), _sf_n(hb.get("success")), _sf_n(hb.get("failed")), _sf_n(hb.get("attempts")), _sf_pctv(hb.get("success_rate")), _sf_n(hb.get("block_points_after_pb")), _sf_n(hb.get("pb_success_saved_by_opponent")), _sf_pctv(hb.get("saved_rate")), _sf_n(hb.get("pb_success_own_side_continued")), _sf_n(hb.get("pb_success_other_point")), _sf_n(hb.get("pb_success_unlinked"))])
+				L.append("  · %s：+1 %s / -1 %s / 尝试 %s，成功率 %s；直接拦网得分 %s；被对方接起（救起）%s（%s）；本方续防 %s；其他得分 %s / 无对应 %s" % [str(hr2["name"]), _sf_n(hb.get("success")), _sf_n(hb.get("failed")), _sf_n(hb.get("attempts")), _sf_pctv(hb.get("success_rate")), _sf_n(hb.get("block_points_after_pb")), _sf_n(hb.get("pb_success_saved_by_opponent")), _sf_pctv(hb.get("saved_rate")), _sf_n(hb.get("pb_success_own_side_continued")), _sf_n(hb.get("pb_success_other_point")), _sf_n(hb.get("pb_success_unlinked"))])
 			else:
 				L.append("  · %s：完美拦网触球未观察（—，不当作0次/0%%）" % str(hr2["name"]))
 		for ar2 in m["ai"][ts]:
 			if bool(ar2["pb"].get("observed", false)):
 				var ab: Dictionary = ar2["pb"]
-				L.append("  · %s：+1 %s / -1 %s / 尝试 %s，成功率 %s；直接拦网得分 %s；被对方救起 %s；本方续防 %s；其他/无对应 %s/%s" % [str(ar2["name"]), _sf_n(ab.get("success")), _sf_n(ab.get("failed")), _sf_n(ab.get("attempts")), _sf_pctv(ab.get("success_rate")), _sf_n(ab.get("block_points_after_pb")), _sf_n(ab.get("pb_success_saved_by_opponent")), _sf_n(ab.get("pb_success_own_side_continued")), _sf_n(ab.get("pb_success_other_point")), _sf_n(ab.get("pb_success_unlinked"))])
+				L.append("  · %s：+1 %s / -1 %s / 尝试 %s，成功率 %s；直接拦网得分 %s；被对方接起（救起）%s；本方续防 %s；其他/无对应 %s/%s" % [str(ar2["name"]), _sf_n(ab.get("success")), _sf_n(ab.get("failed")), _sf_n(ab.get("attempts")), _sf_pctv(ab.get("success_rate")), _sf_n(ab.get("block_points_after_pb")), _sf_n(ab.get("pb_success_saved_by_opponent")), _sf_n(ab.get("pb_success_own_side_continued")), _sf_n(ab.get("pb_success_other_point")), _sf_n(ab.get("pb_success_unlinked"))])
 		var sv: Dictionary = tr["saves"]
 		var svnote := "—"
 		if sv.get("save_share") != null:
 			svnote = "%s/%s（%s）" % [_sf_n(sv.get("saves")), _sf_n(sv.get("opp_pb_success_total")), _sf_pctv(sv.get("save_share"))]
-		L.append("救起完美拦网｜全队：救起 %s 次（触球类型：%s）；救起后救方最终得分 %s / PB方最终得分 %s / 未对应 %s；救起/对方PB成功 %s" % [_sf_n(sv.get("saves")), _sf_kinds(sv.get("save_touch_kinds")), _sf_outcome(sv, "saver_team_won"), _sf_outcome(sv, "pb_team_won"), _sf_outcome(sv, "unlinked"), svnote])
+		L.append("接起完美拦网（救起）｜全队：接起 %s 次（触球类型：%s）；接起后接起方最终得分 %s / 拦网方最终得分 %s / 未对应 %s；接起/对方完美拦网成功 %s" % [_sf_n(sv.get("saves")), _sf_kinds(sv.get("save_touch_kinds")), _sf_outcome(sv, "saver_team_won"), _sf_outcome(sv, "pb_team_won"), _sf_outcome(sv, "unlinked"), svnote])
 		for hr3 in m["humans"][ts]:
 			var hs: Dictionary = hr3["saves"]
-			L.append("  · %s：救起 %s 次（%s）；救起后救方得分 %s / PB方得分 %s / 未对应 %s" % [str(hr3["name"]), _sf_n(hs.get("saves")), _sf_kinds(hs.get("save_touch_kinds")), _sf_outcome(hs, "saver_team_won"), _sf_outcome(hs, "pb_team_won"), _sf_outcome(hs, "unlinked")])
+			L.append("  · %s：接起 %s 次（%s）；接起后本队得分 %s / 拦网方得分 %s / 未对应 %s" % [str(hr3["name"]), _sf_n(hs.get("saves")), _sf_kinds(hs.get("save_touch_kinds")), _sf_outcome(hs, "saver_team_won"), _sf_outcome(hs, "pb_team_won"), _sf_outcome(hs, "unlinked")])
 		for ar3 in m["ai"][ts]:
 			if ar3["saves"].get("saves") != null and int(ar3["saves"].get("saves", 0)) > 0:
 				var asv: Dictionary = ar3["saves"]
-				L.append("  · %s：救起 %s 次（%s）；救起后救方得分 %s / PB方得分 %s / 未对应 %s" % [str(ar3["name"]), _sf_n(asv.get("saves")), _sf_kinds(asv.get("save_touch_kinds")), _sf_outcome(asv, "saver_team_won"), _sf_outcome(asv, "pb_team_won"), _sf_outcome(asv, "unlinked")])
+				L.append("  · %s：接起 %s 次（%s）；接起后本队得分 %s / 拦网方得分 %s / 未对应 %s" % [str(ar3["name"]), _sf_n(asv.get("saves")), _sf_kinds(asv.get("save_touch_kinds")), _sf_outcome(asv, "saver_team_won"), _sf_outcome(asv, "pb_team_won"), _sf_outcome(asv, "unlinked")])
 	L.append("口径与缺口：")
 	for ln2 in _sf_intro_lines():
 		var s2 := str(ln2).trim_prefix("- ").replace("**", "")
@@ -1722,12 +1813,317 @@ func _sf_compact_lines(bb: bool) -> Array:
 		var gl2 = m["sf"].get(sec, {}).get("gaps", [])
 		if gl2 is Array:
 			for g in gl2:
-				var s3 := str(g)
+				var s3 := _sf_localize_gaps(str(g))
 				L.append("· " + (s3 if not bb else esc.call(s3)))
 	return L
+
+func _sf_localize_gaps(s: String) -> String:
+	return s.replace("救起完美拦网", "接起完美拦网（救起）").replace("“救起完美拦网”", "“接起完美拦网（救起）”")
 
 func _sf_plain(s: String) -> String:
 	return s
 
 func _sf_dash(v: Variant) -> String:
 	return "—" if v == null else str(v)
+
+func _sf_int_v(v) -> Variant:
+	if v == null:
+		return null
+	if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
+		return int(v)
+	return null
+
+func _sf_num_txt(v) -> String:
+	if v == null:
+		return "—"
+	return str(int(v))
+
+func _sf_pct_v(v) -> String:
+	if v == null:
+		return "—"
+	return "%.1f%%" % (float(v) * 100.0)
+
+func _sf_ratio_v(a, b) -> Variant:
+	if a == null or b == null:
+		return null
+	if int(b) <= 0:
+		return null
+	return float(a) / float(b)
+
+func _sf_ratio_txt(a, b) -> String:
+	var r = _sf_ratio_v(a, b)
+	if r == null:
+		return "—"
+	return "%.1f%%" % (float(r) * 100.0)
+
+func _sf_outcome_v(s: Dictionary, key: String) -> Variant:
+	var o = s.get("save_outcomes")
+	if not (o is Dictionary):
+		return null
+	return _sf_int_v((o as Dictionary).get(key))
+
+func _sf_human_team(entry: Dictionary, h: Dictionary) -> int:
+	var ts = entry.get("teams")
+	if ts is Array and (ts as Array).size() > 0:
+		return int(ts[0])
+	var ht = h.get("teams")
+	if ht is Array and (ht as Array).size() > 0:
+		return int(ht[0])
+	return 0
+
+func _sf_method_note() -> String:
+	return "专项建议分档门槛（单场观察，关联非因果，不硬下结论）：弹反 n≥6 且可对应回合≥6 才评胜率（≥60% 高 / ≤35% 低）；完美拦网观察尝试≥8 才评成功率（≥55% 高 / ≤40% 低）与直接得分转化（≥40% 高）；接起完美拦网（救起）n≥3 且可对应≥3 才评转化（≥60% 高 / ≤35% 低）；低于门槛只给方向与训练建议，不因单场样本断言能力。"
+
+func _sf_hcard_parry(raw: String, h: Dictionary) -> Dictionary:
+	var sf = A.get("special_factors", {})
+	var ph: Dictionary = {}
+	if sf is Dictionary:
+		var p = sf.get("parry", {})
+		if p is Dictionary and p.get("by_human", {}) is Dictionary:
+			var e = p.get("by_human", {}).get(raw, {})
+			if e is Dictionary:
+				ph = e
+	if ph.is_empty():
+		return {"category": "弹反", "group": "special", "title": "%s：本场弹反数据不可用——先不评价，用支持 special_factors 的版本重跑" % raw,
+			"text": "本报告缺少本场弹反专项数据（分析器版本过旧或 special_factors 不可用），无法判断你的弹反使用与回合结果，不当作 0 次或能力差。先升级/用支持该字段的版本重跑回放，再回来看弹反后胜率与后续衔接；训练上先做基础判断：来球由对方击出、速度达到版本阈值且不在严禁弹反区域时才考虑弹反，先练起跳时机与把球送到可组织位置。",
+			"evidence": ["special_factors 缺失或 parry 数据不可用；不按 0 次/0% 计"], "sample_n": 0, "confidence": "不可评（数据不可用，不当作0）", "prio": 230}
+	var pn = _sf_int_v(ph.get("parry_n"))
+	var ft = _sf_int_v(ph.get("first_total"))
+	var fa = _sf_int_v(ph.get("first_attack_total"))
+	var won = _sf_int_v(ph.get("rally_won"))
+	var lost = _sf_int_v(ph.get("rally_lost"))
+	var unl = _sf_int_v(ph.get("outcome_unlinked"))
+	if pn == null:
+		return {"category": "弹反", "group": "special", "title": "%s：本场弹反数据不可用（字段为 null）——不当作0次，先不评价" % raw,
+			"text": "本场弹反专项数据缺失或字段为 null（parry_n 不可用），不能按 0 次或能力差解读；先升级/用支持 special_factors 的版本重跑回放。训练上先做基础判断：来球由对方击出、速度达到版本阈值且不在严禁弹反区域时才考虑弹反，先练起跳时机与把球送到可组织位置。",
+			"evidence": ["parry_n=null（不当作0）；弹反/回合结果不可评"], "sample_n": 0, "confidence": "不可评（数据为null，不当作0）", "prio": 230}
+	var linked: int = (int(won) + int(lost)) if (won != null and lost != null) else 0
+	var share1 = _sf_ratio_v(pn, ft) if ft != null else null
+	var share2 = _sf_ratio_v(pn, fa) if fa != null else null
+	var share2_txt := _sf_pct_v(share2)
+	var share1_txt := _sf_pct_v(share1)
+	var team_id := _sf_human_team(ph, h)
+	var tw = null
+	var tl = null
+	if sf is Dictionary and sf.get("parry", {}) is Dictionary:
+		var tps = sf["parry"].get("teams", {})
+		if tps is Dictionary and tps.get(str(team_id), {}) is Dictionary:
+			tw = _sf_int_v(tps[str(team_id)].get("rally_won"))
+			tl = _sf_int_v(tps[str(team_id)].get("rally_lost"))
+	var team_linked = (int(tw) + int(tl)) if (tw != null and tl != null) else null
+	var team_wr = _sf_ratio_v(tw, team_linked) if team_linked != null else null
+	var team_txt := "全队弹反后基线 —"
+	if team_wr != null:
+		team_txt = "全队弹反后 %d胜%d负（%s）" % [int(tw), int(tl), _sf_pct_v(team_wr)]
+	var ev: Array = ["弹反%d次；占可判一触 %s（%d/%s）；占一触攻球 %s（%d/%s）；弹反后回合 %s胜%s负/未对应%s%s" % [int(pn), share1_txt, int(pn), _sf_num_txt(ft), share2_txt, int(pn), _sf_num_txt(fa), _sf_num_txt(won), _sf_num_txt(lost), _sf_num_txt(unl), ("；" + team_txt) if team_wr != null else ""]]
+	if pn == 0:
+		return {"category": "弹反", "group": "special",
+			"title": "%s：本场弹反0次（一触攻球%s次）——先不评价，练入门时机与使用选择" % [raw, _sf_num_txt(fa)],
+			"text": "本场你没有弹反使用记录（一触攻球 %s 次）——0 次不等于能力差，只代表这场没有可统计的弹反。弹反适合来球由对方击出、速度达到版本阈值且不在严禁弹反区域的球（0.73.2+ 规则；0.73.0/0.73.1 为来球>1500），初学先别追求全场都用：训练从判断来球高度/速度与起跳时机开始，每局先挑 1–2 个站稳、来球清楚的球尝试。弹反后第一下把球送到方便队友组织的区域，并立刻准备第二触；下一场先记录是否出现弹反及弹反后的回合结果，再决定是否增加使用。" % _sf_num_txt(fa),
+			"evidence": ev + ["0次使用，不按失败计"], "sample_n": 0, "confidence": "无样本（本场弹反0次）；仅入门训练建议，不评价能力", "prio": 230}
+	if int(pn) < SF_PARRY_MIN_N or linked < SF_PARRY_MIN_N or (linked > 0 and float(unl) / float(linked) > 0.30):
+		var sm_title := "%s：弹反%d次（占一触攻球%s）——样本不足先不硬评，先练稳定起球与第二触" % [raw, int(pn), share2_txt]
+		var sm_text := "本场弹反 %d 次（占可判一触 %s、占一触攻球 %s）；可对应回合 %s胜%s负、未对应%s。样本少于 %d 次或未对应偏多，不据此判断弹反好坏或胜负关系（单场观察，关联非因果）。下一场先固定选择规则：来球清楚、站位稳时再用弹反；训练重点放在弹反落点与弹反后的第二触/保护衔接，并记录每次弹反后的回合结果，积累到 ≥%d 次可对应再评估是否该多用以赢回合。" % [int(pn), share1_txt, share2_txt, _sf_num_txt(won), _sf_num_txt(lost), _sf_num_txt(unl), SF_PARRY_MIN_N, SF_PARRY_MIN_N]
+		if share2 != null and float(share2) < SF_PARRY_LOW_SHARE and fa != null and int(fa) >= 8:
+			sm_text += "另外一触攻球中弹反占比仅 %s 偏低；若练稳动作后，可评估把少数合适的一触攻改成弹反，但先别牺牲接稳率。" % share2_txt
+		return {"category": "弹反", "group": "special", "title": sm_title, "text": sm_text,
+			"evidence": ev + ["样本不足（n<%d 或可对应<%d 或未对应>30%%），不硬评" % [SF_PARRY_MIN_N, SF_PARRY_MIN_N]], "sample_n": int(pn), "confidence": "低（本场弹反%d次，样本不足；仅方向，不断言能力/因果）" % int(pn), "prio": 230}
+	var wr = float(won) / float(linked)
+	var wr_txt := "%.1f%%" % (wr * 100.0)
+	var base_rel := ""
+	if team_wr != null:
+		var diff: float = wr - float(team_wr)
+		if diff >= 0.15:
+			base_rel = "，高于" + team_txt
+		elif diff <= -0.15:
+			base_rel = "，低于" + team_txt
+		else:
+			base_rel = "，与" + team_txt + "接近"
+	var conf := "中（本场弹反%d次、%d个回合可对应；观察关联非因果，单场样本）" % [int(pn), linked]
+	if share2 != null and float(share2) < SF_PARRY_LOW_SHARE:
+		var ls_title := "%s：弹反%d次但仅占一触攻球%s——评估是否把部分一触攻改成弹反训练" % [raw, int(pn), share2_txt]
+		var ls_text := "本场一触攻球 %s 次里只有 %d 次用弹反（占一触攻球 %s、占可判一触 %s）；弹反后本队回合 %d胜%d负（%s%s）。你目前多数一触攻仍走普通一攻；如果想把弹反当武器，先别一次性全改：训练/比赛里每局挑 1–2 个来球清楚、站位稳的高球改成弹反，优先保证把球送到可组织位置，低质量来球仍用稳妥接起。下一场对比普通一攻与弹反后的回合结果，再决定是否扩大占比（单场观察关联，不是因果保证）。" % [_sf_num_txt(fa), int(pn), share2_txt, share1_txt, int(won), int(lost), wr_txt, base_rel]
+		return {"category": "弹反", "group": "special", "title": ls_title, "text": ls_text, "evidence": ev, "sample_n": int(pn), "confidence": conf, "prio": 230}
+	if wr >= SF_PARRY_HIGH_WR:
+		var hi_title := "%s：弹反%d次（占一触攻球%s）、弹反后回合%d胜%d负（%s）——保留武器，重点练弹反后的第二触与组织转化" % [raw, int(pn), share2_txt, int(won), int(lost), wr_txt]
+		var hi_text := "本场你弹反 %d 次（占可判一触 %s、占一触攻球 %s）；弹反所在回合本队 %d胜%d负（%s%s）。数据说明弹反已是有效的起手选择，但这是单场观察关联、不是因果保证，对手水平与样本量都会影响。下一场继续在来球清楚时用弹反，别只追数量；训练把重点放在弹反后的第二触与组织：弹反落点送到方便二传/队友组织的区域，弹反后自己立刻起身参与下一拍，和队友练“弹起→二传/调整→进攻”的连续配合，把防起转化为得分。" % [int(pn), share1_txt, share2_txt, int(won), int(lost), wr_txt, base_rel]
+		return {"category": "弹反", "group": "special", "title": hi_title, "text": hi_text, "evidence": ev, "sample_n": int(pn), "confidence": conf, "prio": 230}
+	if wr <= SF_PARRY_LOW_WR:
+		var lo_title := "%s：弹反%d次（占一触攻球%s）、弹反后回合仅%d胜%d负（%s）——先减少低质量硬弹，练落点与第二触衔接" % [raw, int(pn), share2_txt, int(won), int(lost), wr_txt]
+		var lo_text := "本场你弹反 %d 次（占可判一触 %s、占一触攻球 %s），弹反后本队回合 %d胜%d负（%s%s）。高使用没有带来高胜率，可能只是把球挡起却送给对手反击，或弹反后第二触/组织质量不足（观察关联，不是因果结论；单场样本与对手水平也会影响）。先别把所有一触都硬弹：来球速度/位置不合适时改用稳妥接起，把弹反留给真正能控制落点的球；训练弹反落点（送到可组织区域、避开对手直接反击点）和弹反后的第二触衔接，下一场记录“弹反后本队是否得分”来验证调整。" % [int(pn), share1_txt, share2_txt, int(won), int(lost), wr_txt, base_rel]
+		return {"category": "弹反", "group": "special", "title": lo_title, "text": lo_text, "evidence": ev, "sample_n": int(pn), "confidence": conf, "prio": 230}
+	var mid_title := "%s：弹反%d次（占一触攻球%s）、弹反后回合%d胜%d负（%s）——有使用但胜负居中，先定选择规则与后续衔接" % [raw, int(pn), share2_txt, int(won), int(lost), wr_txt]
+	var mid_text := "本场弹反 %d 次（占可判一触 %s、占一触攻球 %s）；弹反后本队回合 %d胜%d负（%s%s）。这组数据更像“有使用但还没稳定转化为优势”，不是单场就能判好坏（观察关联非因果）。下一场先定选择规则：来球清楚、站位稳时再用弹反，被动/低质量球用稳妥接起；训练重点仍是弹反落点与第二触衔接，并记录每次弹反后回合结果，连续几场再看趋势。" % [int(pn), share1_txt, share2_txt, int(won), int(lost), wr_txt, base_rel]
+	return {"category": "弹反", "group": "special", "title": mid_title, "text": mid_text, "evidence": ev, "sample_n": int(pn), "confidence": conf, "prio": 230}
+
+func _sf_pb_ctx(raw: String, h: Dictionary, pb: Dictionary) -> Dictionary:
+	var sf = A.get("special_factors", {})
+	var ver := str(A.get("meta", {}).get("version", "?"))
+	return {"ver": ver}
+
+func _sf_hcard_pb(raw: String, h: Dictionary) -> Dictionary:
+	var sf = A.get("special_factors", {})
+	var pb: Dictionary = {}
+	if sf is Dictionary:
+		var sec = sf.get("perfect_block", {})
+		if sec is Dictionary and sec.get("by_human", {}) is Dictionary:
+			var e = sec.get("by_human", {}).get(raw, {})
+			if e is Dictionary:
+				pb = e
+	var ver := str(A.get("meta", {}).get("version", "?"))
+	var observed := bool(pb.get("observed", false)) or bool(pb.get("field_observed", false))
+	var succ = _sf_int_v(pb.get("success"))
+	var fail = _sf_int_v(pb.get("failed"))
+	var att = _sf_int_v(pb.get("attempts"))
+	if not observed or (succ == null and fail == null and att == null):
+		return {"category": "完美拦网", "group": "special",
+			"title": "%s：本场完美拦网不可评（旧版/未观察到所需字段，不当作0次）" % raw,
+			"text": "本场回放没有观察到 perfectBlock（+1/-1）记录（回放版本 %s；字段未观察），所以成功、失败、成功率与直接得分都不可评，不能按 0 次或 0%% 算，也不要据此否定自己的拦网。要复盘完美拦网，请用支持该字段的版本录制（0.72.10+ 权威主机/自录）；这之前先练基础起跳时机与手型：看二传出手/攻手起跳节奏，固定起跳窗口、双手前伸，不盲目每球都追触球。下一场先确认录制能产出 perfectBlock 数据，再回来评估时机命中与直接得分转化。" % ver,
+			"evidence": ["回放版本%s；perfectBlock observed=false（null，不当作0）；成功率/直接得分均不可评" % ver], "sample_n": 0, "confidence": "不可评（字段未观察，不当作0）", "prio": 235}
+	if succ == null: succ = 0
+	if fail == null: fail = 0
+	if att == null:
+		att = int(succ) + int(fail)
+	if int(att) <= 0:
+		return {"category": "完美拦网", "group": "special",
+			"title": "%s：本场观察到完美拦网数据字段但无 ±1 尝试——不评价成功率，先练基础起跳时机与手型" % raw,
+			"text": "本场回放观察到了 perfectBlock 字段，但你的完美拦网尝试为 0 次（无 +1/-1 记录），所以成功率不可评，不能当作 0%% 成功率。没有尝试可能只是这场没有形成可判定的完美拦网窗口，不代表你拦网差。下一场先以基础为主：拦网时看二传出手与攻手起跳节奏、固定起跳窗口、双手前伸；先追求出现在正确位置，再逐步增加有效尝试，并记录每次 ±1 结果。",
+			"evidence": ["回放版本%s；观察尝试0（+1 0 / -1 0）；成功率不可评（不按0%%计）" % ver], "sample_n": 0, "confidence": "无样本（attempts=0，不评价成功率）；仅基础训练建议", "prio": 235}
+	var direct = _sf_int_v(pb.get("pb_success_direct_block_point"))
+	if direct == null:
+		direct = _sf_int_v(pb.get("block_points_after_pb"))
+	var saved = _sf_int_v(pb.get("pb_success_saved_by_opponent"))
+	var own = _sf_int_v(pb.get("pb_success_own_side_continued"))
+	var other = _sf_int_v(pb.get("pb_success_other_point"))
+	var unl = _sf_int_v(pb.get("pb_success_unlinked"))
+	var sr = _sf_ratio_v(succ, att)
+	if sr == null:
+		sr = _sf_ratio_v(succ, int(succ) + int(fail))
+	var sr_txt := _sf_pct_v(sr)
+	var conv = _sf_ratio_v(direct, succ) if (direct != null and succ != null and int(succ) > 0) else null
+	var conv_txt := _sf_pct_v(conv)
+	var saved_txt := _sf_pct_v(_sf_ratio_v(saved, succ)) if (saved != null and succ != null and int(succ) > 0) else "—"
+	var ev: Array = ["完美拦网：+1 %s / -1 %s / 观察尝试 %s；成功率 %s；直接拦网得分 %s；被对方接起（救起）%s（%s）；本方续防 %s；其他得分 %s / 无对应 %s；完美拦网触球 +1=完美时机触球≠拦网得分" % [_sf_num_txt(succ), _sf_num_txt(fail), _sf_num_txt(att), sr_txt, _sf_num_txt(direct), _sf_num_txt(saved), saved_txt, _sf_num_txt(own), _sf_num_txt(other), _sf_num_txt(unl)]]
+	if int(att) < SF_PB_MIN_ATTEMPTS:
+		return {"category": "完美拦网", "group": "special",
+			"title": "%s：完美拦网尝试仅%d次（+1 %d / -1 %d）——样本少不评成功率，先练基础时机并积累到≥%d次" % [raw, int(att), int(succ), int(fail), SF_PB_MIN_ATTEMPTS],
+			"text": "本场你观察到 perfectBlock 尝试 %d 次（成功 +1 %d / 失败 -1 %d），样本少于 %d 次，成功率不硬评、也不据此贴标签；完美拦网触球 +1 只是完美时机触球，不等于拦网得分。下一场先固定练习起跳窗口（看二传出手/攻手起跳节奏）与手型（双手前伸、不乱伸手），不要把“碰到球”当唯一目标；等累计 ≥%d 次观察尝试后，再看成功率与直接得分转化。" % [int(att), int(succ), int(fail), SF_PB_MIN_ATTEMPTS, SF_PB_MIN_ATTEMPTS],
+			"evidence": ev + ["样本少（观察尝试<%d），不评价成功率" % SF_PB_MIN_ATTEMPTS], "sample_n": int(att), "confidence": "低（样本少，观察尝试%d次<%d；不评价成功率）" % [int(att), SF_PB_MIN_ATTEMPTS], "prio": 235}
+	var conf := "中（本场%d次观察尝试；完美拦网触球 +1≠拦网得分；观察关联非因果，单场样本）" % int(att)
+	if sr != null and float(sr) <= SF_PB_LOW_SR:
+		return {"category": "完美拦网", "group": "special",
+			"title": "%s：完美拦网尝试%d次、仅成功%d次（成功率%s）——先练起跳窗口与手型，减少无效起跳" % [raw, int(att), int(succ), sr_txt],
+			"text": "本场你完美拦网 +1 %d / -1 %d（成功率 %s），直接拦网得分 %s、被对方接起（救起）%s、本方续防 %s；完美拦网触球 +1 只表示时机触球，不等于拦网得分。成功率偏低说明不少尝试没卡进完美窗口，先减少无效起跳/只追触球：训练盯住二传出手与攻手起跳节奏，先把站位和起跳窗口练稳，手型保持双手前伸；下一场先定“起跳位置和时机优先、再谈直接得分”的目标，并记录每次 ±1 结果看是否回升（单场观察关联，不断言能力上限）。" % [int(succ), int(fail), sr_txt, _sf_num_txt(direct), _sf_num_txt(saved), _sf_num_txt(own)],
+			"evidence": ev, "sample_n": int(att), "confidence": conf, "prio": 235}
+	if sr != null and float(sr) >= SF_PB_HIGH_SR and conv != null and float(conv) < SF_PB_HIGH_CONV:
+		return {"category": "完美拦网", "group": "special",
+			"title": "%s：完美拦网成功率%s但直接拦网得分转化仅%s（%s/%d）——时机已准，下一步练手型、封线方向与保护转化" % [raw, sr_txt, conv_txt, _sf_num_txt(direct), int(succ)],
+			"text": "本场你完美拦网 +1 %d / -1 %d（成功率 %s），但直接拦网得分只有 %s 次（占成功 %s）；成功触球里被对方接起（救起）%s 次、本方续防 %s 次。也就是说你已经能卡进时机，但“碰到球”还没有稳定变成直接得分或有效续攻（完美拦网触球 +1=时机触球，不等于拦网得分）。下一步训练重点放在手型与封线方向：根据攻手助跑/二传分配调整双手角度和封堵方向，让球更难被对方轻松救起；同时和队友约好保护/续防站位，把被接起或续防转化为本方下一次进攻。下一场记录每次 PB 触球后的结局（直接得分/被救起/本方续防），看直接得分占比是否提高。" % [int(succ), int(fail), sr_txt, _sf_num_txt(direct), conv_txt, _sf_num_txt(saved), _sf_num_txt(own)],
+			"evidence": ev, "sample_n": int(att), "confidence": conf, "prio": 235}
+	if sr != null and float(sr) >= SF_PB_HIGH_SR and conv != null and float(conv) >= SF_PB_HIGH_CONV:
+		return {"category": "完美拦网", "group": "special",
+			"title": "%s：完美拦网成功率%s（%d/%d）且直接拦网得分%s次（占成功%s）——保持，并准备对手针对、继续练变化" % [raw, sr_txt, int(succ), int(att), _sf_num_txt(direct), conv_txt],
+			"text": "本场你完美拦网 +1 %d / -1 %d（成功率 %s），直接拦网得分 %s 次（占成功 %s）；被对方接起（救起）%s 次、本方续防 %s 次。数据说明你不仅时机准，转为直接拦网得分的能力也强（完美拦网触球 +1 只是时机触球，直接得分才计拦网得分；观察关联、单场样本、对手水平不同）。下一场对手可能更早避开你的拦网或加快出手，继续保持在合适来球上的时机与手型，同时练封线方向/手型变化，别只靠一种拦网方式；和队友保持保护/续防沟通，避免只盯球忽略落地。" % [int(succ), int(fail), sr_txt, _sf_num_txt(direct), conv_txt, _sf_num_txt(saved), _sf_num_txt(own)],
+			"evidence": ev, "sample_n": int(att), "confidence": conf, "prio": 235}
+	return {"category": "完美拦网", "group": "special",
+		"title": "%s：完美拦网成功率%s（%d/%d）处在中间档——继续积累样本，重点把时机触球转成直接得分/有效续防" % [raw, sr_txt, int(succ), int(att)],
+		"text": "本场你完美拦网 +1 %d / -1 %d（成功率 %s），直接拦网得分 %s、被对方接起（救起）%s、本方续防 %s；完美拦网触球 +1=时机命中触球，不等于拦网得分。成功率不算低也不算稳，单场先不贴标签：训练继续固定起跳窗口与手型，重点看成功触球后的结局——若直接得分少，就练手型与封线方向让球更难被救起；若被救起/续防多，就练落地保护与二次防守。下一场继续记录尝试与结局，积累更多场再看趋势。" % [int(succ), int(fail), sr_txt, _sf_num_txt(direct), _sf_num_txt(saved), _sf_num_txt(own)],
+		"evidence": ev, "sample_n": int(att), "confidence": conf, "prio": 235}
+
+func _sf_hcard_saves(raw: String, h: Dictionary) -> Dictionary:
+	var sf = A.get("special_factors", {})
+	var svd: Dictionary = {}
+	if sf is Dictionary:
+		var sec = sf.get("perfect_block_saves", {})
+		if sec is Dictionary and sec.get("by_human", {}) is Dictionary:
+			var e = sec.get("by_human", {}).get(raw, {})
+			if e is Dictionary:
+				svd = e
+	var ver := str(A.get("meta", {}).get("version", "?"))
+	var observed := bool(svd.get("field_observed", false)) or bool(svd.get("observed", false))
+	var sv = _sf_int_v(svd.get("saves"))
+	if not observed or sv == null:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：本场接起完美拦网（救起）不可评（旧版/未观察到所需字段，不当作0次）" % raw,
+			"text": "本场没有观察到 perfectBlock（+1/-1）字段（回放版本 %s），所以对手完美拦网成功次数、你的接起次数与后续转化都不可评，不能按 0 次或 0%% 算，也不要据此认为自己不会保护。要复盘“接起完美拦网（救起）”（即原救起完美拦网，同一指标），请用支持该字段的版本录制（0.72.10+ 权威主机/自录）；这之前训练可让队友/教练模拟被拦回或被完美拦住后的第一下保护：提前判断落点、降低重心把球起高，并和队友约好谁上前保护。下一场确认数据能产出后，再记录接起后的本队结果。" % ver,
+			"evidence": ["回放版本%s；perfectBlock 未观察（null，不当作0）；接起/转化不可评" % ver], "sample_n": 0, "confidence": "不可评（字段未观察，不当作0）", "prio": 240}
+	var team_id := _sf_human_team(svd, h)
+	var teamrow: Dictionary = {}
+	if sf is Dictionary and sf.get("perfect_block_saves", {}) is Dictionary:
+		var tms = sf["perfect_block_saves"].get("teams", {})
+		if tms is Dictionary and tms.get(str(team_id), {}) is Dictionary:
+			teamrow = tms[str(team_id)]
+	var opp = _sf_int_v(teamrow.get("opp_pb_success_total"))
+	var tsaves = _sf_int_v(teamrow.get("saves"))
+	var tshare = teamrow.get("save_share")
+	var team_share_txt := _sf_pct_v(tshare)
+	var t_a = _sf_outcome_v(teamrow, "saver_team_won")
+	var t_b = _sf_outcome_v(teamrow, "pb_team_won")
+	var t_un = _sf_outcome_v(teamrow, "unlinked")
+	var team_conv = null
+	if t_a != null and t_b != null and (int(t_a) + int(t_b)) > 0:
+		team_conv = float(t_a) / float(int(t_a) + int(t_b))
+	var team_ctx := "全队接起 %s/%s（%s）" % [_sf_num_txt(tsaves), _sf_num_txt(opp), team_share_txt]
+	if team_conv != null:
+		team_ctx += "，团队救起后转化 %s（%d胜%d负）" % [_sf_pct_v(team_conv), int(t_a), int(t_b)]
+	if opp == null:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：本场接起完美拦网（救起）团队机会数据缺失——不评价，先记录版本与保护训练" % raw,
+			"text": "本场观察到 perfectBlock 字段，但缺少团队对手 完美拦网成功机会数据，无法判断你的接起与转化，不按 0 次/0%% 计。下一场先用支持版本录制（0.72.10+ 权威主机/自录）并确认特殊因素字段完整；训练可先做被拦回/被完美拦住后的第一下保护与起球反应，和队友约好保护分工。",
+			"evidence": ["回放版本%s；团队 opp_pb_success_total 缺失；不当作0" % ver], "sample_n": int(sv), "confidence": "不可评（团队机会数据缺失）", "prio": 240}
+	if int(opp) <= 0:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：对手本场完美拦网成功0次——没有接起完美拦网（救起）机会，不评价你的接起/转化" % raw,
+			"text": "本场对手没有完美拦网成功（全队对手 完美拦网成功机会 0 次），所以没有“接起完美拦网（救起）”的样本，不能把你的接起记为 0 次能力差。下一场先保持防守习惯：被拦回/被完美拦住后的第一下先保护起球，和队友明确保护分工；训练可做“拦网触球后第二反应”的起球练习，等对手真正打出 完美拦网成功后再看你的接起与转化（单场观察，不评价能力）。",
+			"evidence": ["对手完美拦网成功机会0次；个人接起%s；%s；不评价个人能力" % [_sf_num_txt(sv), team_ctx]], "sample_n": 0, "confidence": "无样本（对手PB机会0次）；不评价能力", "prio": 240}
+	var kinds_txt := _sf_kinds(svd.get("save_touch_kinds"), false)
+	var kinds_ev := _sf_kinds(svd.get("save_touch_kinds"), true)
+	var sa = _sf_outcome_v(svd, "saver_team_won")
+	var sb = _sf_outcome_v(svd, "pb_team_won")
+	var su = _sf_outcome_v(svd, "unlinked")
+	var linked := (int(sa) + int(sb)) if (sa != null and sb != null) else 0
+	var conv = _sf_ratio_v(sa, linked) if linked > 0 else null
+	var conv_txt := _sf_pct_v(conv)
+	var ev: Array = ["接起完美拦网（救起）%d次；接起方式：%s；救起后本队最终得分 %s / 拦网方最终得分 %s / 未对应 %s；%s" % [int(sv), kinds_ev, _sf_num_txt(sa), _sf_num_txt(sb), _sf_num_txt(su), team_ctx]]
+	if int(sv) == 0:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：对手有%d次完美拦网成功，你个人接起0次（全队%s/%d）——不是你不行，先练第一下保护与起球" % [raw, int(opp), _sf_num_txt(tsaves), int(opp)],
+			"text": "本场对手完美拦网成功 %d 次，你个人接起（紧邻下一触归你的救起）0 次；全队接起 %s 次（占 %s）。这个指标只统计完美拦网后紧邻下一触归你的接起，0 次不等于你没防守或能力差（可能球被队友接起，或落点不在你这里）；不要因此否定自己。先练被拦回/被完美拦住后的第一下保护站位与起球反应：提前判断落点、降低重心把球起高，和队友约好谁保护；下一场留意自己是否出现在落点附近，再积累个人接起样本（观察关联，不把团队锅扣个人）。" % [int(opp), _sf_num_txt(tsaves), team_share_txt],
+			"evidence": ev + ["个人接起0次；团队机会%d次；不按个人能力差解读" % int(opp)], "sample_n": 0, "confidence": "低/不作个人能力判断（个人接起0次；团队机会%d次）" % int(opp), "prio": 240}
+	if int(sv) < SF_SAVES_MIN_N or (linked > 0 and linked < SF_SAVES_MIN_N) or (linked > 0 and su != null and float(su) / float(linked) > 0.30):
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：接起完美拦网（救起）%d次（占全队%s/%d）——样本少先不硬评转化，继续练第一下起球与衔接" % [raw, int(sv), _sf_num_txt(tsaves), int(opp)],
+			"text": "本场你接起完美拦网（救起）%d 次（接起方式：%s），占全队接起 %s/%d（%s）；救起后本队最终得分 %s、对手 %s、未对应 %s。接起次数或可对应回合少于 %d 次，先不评价转化好坏（单场观察，关联非因果）。下一场继续练第一下起球与保护站位，把球送到方便二传/队友组织的区域，并记录每次接起后的本队结果；积累到 ≥%d 次可对应再评估转化。" % [int(sv), kinds_txt, _sf_num_txt(tsaves), int(opp), team_share_txt, _sf_num_txt(sa), _sf_num_txt(sb), _sf_num_txt(su), SF_SAVES_MIN_N, SF_SAVES_MIN_N],
+			"evidence": ev + ["样本少（接起<%d或可对应<%d），不硬评转化" % [SF_SAVES_MIN_N, SF_SAVES_MIN_N]], "sample_n": int(sv), "confidence": "低（接起%d次，样本不足；仅方向，不断言转化/因果）" % int(sv), "prio": 240}
+	var conf := "中（本场接起%d次、%d个救起后结局可对应；观察关联非因果，单场样本）" % [int(sv), linked]
+	var tbase := ""
+	if team_conv != null:
+		tbase = "，团队基线 %s" % _sf_pct_v(team_conv)
+	if conv == null:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：接起完美拦网（救起）%d次，但结局未对应——先保持第一下起球，下一场记录接起后的结果" % [raw, int(sv)],
+			"text": "本场你接起完美拦网（救起）%d 次（%s），占全队 %s/%s（%s）；但救起后的本队/对手结局未对应（unlinked %s），无法评价转化。接起本身已经是有效防守动作，先保持第一下起球与保护站位；下一场继续记录每次接起后的本队结果，并练接起后的第一传/组织/反击衔接（单场观察，关联非因果）。" % [int(sv), kinds_txt, _sf_num_txt(tsaves), _sf_num_txt(opp), team_share_txt, _sf_num_txt(su)],
+			"evidence": ev, "sample_n": int(sv), "confidence": "中低（接起%d次，结局未对应；不评转化）" % int(sv), "prio": 240}
+	if float(conv) >= SF_SAVES_HIGH_CONV:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：接起完美拦网（救起）%d次、救起后本队得分%d次（转化%s）——接起转化好，保持并扩展起球方式" % [raw, int(sv), int(sa), conv_txt],
+			"text": "本场你接起对手完美拦网（救起）%d 次（%s），救起后本队最终得分 %d 次、对手 %d 次，转化 %s%s；全队接起 %s/%s（%s）。数据说明你的第一下起球能接上后续反击（救起本身不等于得分，观察关联、单场样本；团队数据用于区分个人与全队机会）。继续保持第一下起球的稳定与保护站位，训练增加不同接起方式与落点变化（防守起球/一触攻球等不同来球都要能起），别只等一种球；下一场继续记录每次接起后的本队结果。" % [int(sv), kinds_txt, int(sa), int(sb), conv_txt, tbase, _sf_num_txt(tsaves), _sf_num_txt(opp), team_share_txt],
+			"evidence": ev, "sample_n": int(sv), "confidence": conf, "prio": 240}
+	if float(conv) <= SF_SAVES_LOW_CONV:
+		return {"category": "接起完美拦网", "group": "special",
+			"title": "%s：接起完美拦网（救起）%d次，但救起后本队仅%d分、对手%d分（转化%s）——救起只是第一步，练接起后的组织与反击衔接" % [raw, int(sv), int(sa), int(sb), conv_txt],
+			"text": "本场你接起对手完美拦网（救起）%d 次（%s），救起后本队最终得分 %d 次、对手 %d 次，转化仅 %s%s；全队接起 %s/%s（%s）。你已经能把球接起（不是接起少），但接起后的第一传/组织/反击没接上：先别把“碰到球”当完成目标。下一场接起时尽量把球送到方便二传/队友组织的区域与高度，接起后立刻起身参与反击；和队友练“接起→二传/调整→反击”的连续配合，并记录每次接起后的本队结果；如果个人转化持续低于团队，再和队友看保护/站位分工（观察关联，不把团队锅全扣个人）。" % [int(sv), kinds_txt, int(sa), int(sb), conv_txt, tbase, _sf_num_txt(tsaves), _sf_num_txt(opp), team_share_txt],
+			"evidence": ev, "sample_n": int(sv), "confidence": conf, "prio": 240}
+	return {"category": "接起完美拦网", "group": "special",
+		"title": "%s：接起完美拦网（救起）%d次、救起后本队%d分/对手%d分（转化%s）——接起有贡献，继续练第一下质量与反击衔接" % [raw, int(sv), int(sa), int(sb), conv_txt],
+		"text": "本场你接起对手完美拦网（救起）%d 次（%s），救起后本队最终得分 %d、对手 %d，转化 %s%s；全队接起 %s/%s（%s）。接起已有贡献，但转化还没到高档，先继续练第一下起球的质量与落点，把球送到方便二传/队友组织的区域，并记录接起后的本队结果；下一场再对比接起后转化是否提升（观察关联，单场样本）。" % [int(sv), kinds_txt, int(sa), int(sb), conv_txt, tbase, _sf_num_txt(tsaves), _sf_num_txt(opp), team_share_txt],
+		"evidence": ev, "sample_n": int(sv), "confidence": conf, "prio": 240}
+
+func _sf_action_lines() -> Array:
+	return [
+		"- **怎么用（行动建议）**：先看报告开头「本场可执行建议」中每名真人的三张专项卡（弹反 / 完美拦网 / 接起完美拦网（救起）），那里按本场数据分档给出“数据判断 → 原因 → 怎么练/下一场怎么选”；本节表格用于核对计数与口径，不替代行动建议。",
+		"- **弹反训练方向**：弹反后回合胜率高 → 保持武器并练弹反后的第二触/组织转化；胜率低 → 先减少低质量硬弹，练落点与第二触衔接；一触攻球中弹反占比低 → 评估是否把部分一触攻改成弹反训练。",
+		"- **完美拦网训练方向**：完美拦网触球 +1=时机触球≠拦网得分；成功率低 → 练起跳窗口/减少无效起跳与手型；成功率高但直接得分转化低 → 练手型与封线方向、让球更难被救起，并组织保护/续防；成功且直接得分多 → 保持并准备对手针对、继续练变化。",
+		"- **接起完美拦网（救起）训练方向**：接起多且救起后本队转化高 → 保持并扩展起球方式/落点变化；接起多但转化低 → 练接起后的第一传/组织/反击衔接；个人接起0而团队有机会 → 只统计紧邻下一触归你的接起，先练被拦回/被完美拦住后的第一下保护与起球，不把团队锅扣个人。",
+		"- **分档门槛**：" + _sf_method_note(),
+	]
