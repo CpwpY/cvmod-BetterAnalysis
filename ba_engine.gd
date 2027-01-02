@@ -3,6 +3,7 @@ extends RefCounted
 ## Implements v0.4 naming rules + review v0.3 templates/priorities.
 
 const TONES := ["hype", "light"]
+const PB_BLOCK_MARK_TTL_MS := 350  # +1 timing tolerance for matching a block touch snapshot (same window as live PB dedup)
 const POINT_EVENTS := {"E02": true, "E03": true, "E05": true, "E07": true, "E09": true, "E10": true, "E13": true, "E14": true, "E15": true, "E16": true, "E17": true, "E18": true, "E21": true, "E23": true}
 const PERSON_KEYS := ["球员名", "发球人名", "接球人名", "二传名", "攻手名", "拦网人名", "对方攻手名", "上场球员名"]
 const STAT_KEYS := ["本场扣球得分", "本场拦网得分", "本场得分"]
@@ -71,6 +72,7 @@ var _e17_last_point: int = -99
 var _process_used: bool = false
 var _pending_block: Dictionary = {}
 var _block_event_fired: bool = false
+var _pb_block_marks: Dictionary = {}
 
 var _pending_inc: Dictionary = {1: {"ace": 0, "shoot": 0, "block": 0}, 2: {"ace": 0, "shoot": 0, "block": 0}}
 var _pending_attr: Dictionary = {1: {"ace": [], "shoot": [], "block": []}, 2: {"ace": [], "shoot": [], "block": []}}
@@ -187,6 +189,7 @@ func _clear_rally(clear_touches: bool = true) -> void:
 	_process_used = false
 	_pending_block = {}
 	_block_event_fired = false
+	_pb_block_marks = {}
 	for tid in [1, 2]:
 		for cat in ["ace", "shoot", "block"]:
 			_pending_inc[tid][cat] = 0
@@ -827,7 +830,7 @@ func _offline_add_touch(rec: Dictionary, b: Dictionary, snap: Dictionary) -> voi
 		"team": team, "slot": int(rec.get("slot", 0)), "key": str(rec.get("key", "")),
 		"frame": offline_frame, "ms": _now, "is_attack": bool(rec.get("is_attack", false)),
 		"is_serve": bool(rec.get("is_serve", false)), "hit_times": ht,
-		"block": bstate == 1 or ht == 0, "ball_state": bstate,
+		"block": bool(rec.get("block", false)) or bstate == 1 or ht == 0, "ball_state": bstate,
 		"pos_x": float(pos[0]) if pos is Array and pos.size() > 0 else 0.0,
 		"pos_y": float(pos[1]) if pos is Array and pos.size() > 1 else 0.0,
 		"vel_x": float(vel[0]) if vel is Array and vel.size() > 0 else 0.0,
@@ -857,6 +860,7 @@ func _start_rally(snap: Dictionary, now: int, emit: bool, actor: Dictionary, ser
 	_process_used = false
 	_pending_block = {}
 	_block_event_fired = false
+	_pb_block_marks = {}
 	_rally_fresh = true
 	if serve and not actor.is_empty():
 		var rec := {"actor": actor, "team": int(actor["team"]), "slot": int(actor["slot"]), "key": _key(int(actor["team"]), int(actor["slot"])), "is_attack": false, "is_serve": true, "frame": now}
@@ -870,6 +874,65 @@ func _start_rally(snap: Dictionary, now: int, emit: bool, actor: Dictionary, ser
 				ctx["force_ai_prefix"] = false
 				_emit_single("E01", ctx, now, emit)
 
+func _pb_purge_block_marks(now_ms: int) -> void:
+	for k in _pb_block_marks.keys():
+		var arr: Array = _pb_block_marks[k]
+		var keep: Array = []
+		for m in arr:
+			var dt := now_ms - int(m.get("ms", 0))
+			if dt >= 0 and dt <= PB_BLOCK_MARK_TTL_MS:
+				keep.append(m)
+		if keep.is_empty():
+			_pb_block_marks.erase(k)
+		else:
+			_pb_block_marks[k] = keep
+
+func _consume_pb_block_mark(key: String, now_ms: int) -> bool:
+	_pb_purge_block_marks(now_ms)
+	if not _pb_block_marks.has(key):
+		return false
+	var arr: Array = _pb_block_marks[key]
+	if arr.is_empty():
+		_pb_block_marks.erase(key)
+		return false
+	arr.pop_back()  # one mark -> one touch only; never carry over to a later touch/rally
+	if arr.is_empty():
+		_pb_block_marks.erase(key)
+	return true
+
+func _mark_touch_block(rec: Dictionary) -> void:
+	rec["block"] = true
+	var tref = rec.get("_offline_ref")
+	if tref is Dictionary:
+		tref["block"] = true
+
+func _register_pb_block_success(team: int, slot: int, now_ms: int) -> void:
+	# A perfect-block +1 is authoritative evidence of a block touch even when ball.state/hit_times lag (0.73.2 mobile).
+	var key := _key(team, slot)
+	_pb_purge_block_marks(now_ms)
+	# Timing A: touch already appended, +1 arrives after it (clip: observe then perfect_block_event in same frame).
+	if not _touches.is_empty():
+		var idx := -1
+		for i in range(_touches.size() - 1, -1, -1):
+			var tr: Dictionary = _touches[i]
+			if str(tr.get("key", "")) == key:
+				idx = i
+				break
+		if idx >= 0:
+			var tc: Dictionary = _touches[idx]
+			var dt := now_ms - int(tc.get("frame", 0))
+			if dt >= 0 and dt <= PB_BLOCK_MARK_TTL_MS and not bool(tc.get("is_serve", false)):
+				_mark_touch_block(tc)
+				if idx == _touches.size() - 1 and _pending_block.is_empty() and idx >= 1:
+					var prev: Dictionary = _touches[idx - 1]
+					if bool(prev.get("is_attack", false)) and int(prev.get("team", 0)) != team:
+						_pending_block = {"attack": prev, "block": tc}
+				return
+	# Timing B: +1 arrives before the touch snapshot; queue a one-shot mark for _append_touch to consume.
+	if not _pb_block_marks.has(key):
+		_pb_block_marks[key] = []
+	_pb_block_marks[key].append({"ms": now_ms, "frame": offline_frame})
+
 func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b: Dictionary) -> void:
 	if actor.is_empty():
 		return
@@ -878,7 +941,8 @@ func _append_touch(snap: Dictionary, now: int, emit: bool, actor: Dictionary, b:
 	var shooter_key := _ball_key(b.get("shooter", []))
 	var is_serve := bool(b.get("is_service", false)) and key == _ball_key(b.get("servicer", []))
 	var is_attack := (not is_serve) and shooter_key == key
-	var rec := {"actor": actor, "team": team, "slot": int(actor["slot"]), "key": key, "is_attack": is_attack, "is_serve": is_serve, "frame": now, "block": (int(b.get("state", -1)) == 1) or int(b.get("hit_times", -1)) == 0}
+	var pb_marked := _consume_pb_block_mark(key, now)
+	var rec := {"actor": actor, "team": team, "slot": int(actor["slot"]), "key": key, "is_attack": is_attack, "is_serve": is_serve, "frame": now, "block": pb_marked or (int(b.get("state", -1)) == 1) or int(b.get("hit_times", -1)) == 0}
 	# previous touch marking
 	if _touches.size() > 0:
 		var prev: Dictionary = _touches[_touches.size() - 1]
@@ -1096,6 +1160,13 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 	var shoot_attr: Array = _pending_attr[win_team]["shoot"]
 	var cands: Array = []
 	var block_outcome := ""
+	# E21/E23 first: dead ball won by attacking side with the last touch being the losing side's block touch.
+	# This is decided before E07/E09/GEN so shootScore/bookkeeping (0.73.2 mobile "block-out" recorded as shoot) cannot hide it.
+	var cand_blk: Dictionary = {}
+	if block_n == 0:
+		cand_blk = _block_winner_candidate(win_team, snap)
+		if not cand_blk.is_empty():
+			block_outcome = "block_out" if str(cand_blk.get("event", "")) == "E21" else "block_fail_own"
 	# --- score event candidate ---
 	if ace_n > 0:
 		var srv_actor: Dictionary = ace_attr[ace_attr.size() - 1] if ace_attr.size() > 0 else {}
@@ -1136,7 +1207,7 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 			ctx10["force_ai_prefix"] = true
 			ctx10["stats"] = {"本场拦网得分": int(blk_actor.get("block", 0)), "本场得分": int(blk_actor.get("block", 0)) + int(blk_actor.get("shoot", 0)) + int(blk_actor.get("ace", 0))}
 			cands.append({"event": "E10", "ctx": ctx10, "priority": 1, "rank": 7})
-	elif shoot_n > 0:
+	elif shoot_n > 0 and cand_blk.is_empty():
 		var sh_actor: Dictionary = shoot_attr[shoot_attr.size() - 1] if shoot_attr.size() > 0 else {}
 		if sh_actor.size() > 0:
 			var ctx7 := _base_ctx(snap, win_team, {"球员名": sh_actor})
@@ -1144,7 +1215,7 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 			ctx7["stats"] = {"本场扣球得分": int(sh_actor.get("shoot", 0)), "本场得分": int(sh_actor.get("shoot", 0)) + int(sh_actor.get("block", 0)) + int(sh_actor.get("ace", 0))}
 			ctx7["landing"] = _pending_landing if _pending_landing != "" else "对方半场"
 			cands.append({"event": "E07", "ctx": ctx7, "priority": 2, "rank": 5})
-	else:
+	elif cand_blk.is_empty():
 		# no scoring counter recorded for winner: classify serve error / attack error / generic
 		var ctx_err := _base_ctx(snap, loser, {})
 		var classified := false
@@ -1165,11 +1236,8 @@ func _handle_point(win_team: int, snap: Dictionary, now: int, emit: bool) -> voi
 			cands.append({"event": "GEN", "ctx": _base_ctx(snap, win_team, {}), "priority": 2, "rank": 3})
 	# Block touch was the last touch (no next touch) and attacking side won: E21 (out) / E23 (in-bounds on blocker court).
 	# E10 already covers the case where the winning side is the blocking side; here only the attacking winner can match.
-	if block_n == 0:
-		var cand_blk := _block_winner_candidate(win_team, snap)
-		if not cand_blk.is_empty():
-			block_outcome = "block_out" if str(cand_blk.get("event", "")) == "E21" else "block_fail_own"
-			cands.append(cand_blk)
+	if not cand_blk.is_empty():
+		cands.append(cand_blk)
 	# --- streak / tie / lead / set point / late key candidates ---
 	if _streak_count >= 2:
 		var ctx13 := _base_ctx(snap, win_team, {})
@@ -1305,6 +1373,9 @@ func _show_best_main(cands: Array, snap: Dictionary, now: int, emit: bool) -> vo
 func perfect_block_event(team: int, slot: int, success: bool, now_ms: int, allow_display: bool) -> Dictionary:
 	# E11 = perfect-block TIMING touch (perfectBlock +1), NOT a block score/kill; E12 = failed timing attempt.
 	_now = now_ms
+	# A successful +1 is authoritative block-touch evidence even if ball.state/hit_times lag (0.73.2 mobile) or E11 is filtered.
+	if success:
+		_register_pb_block_success(team, slot, now_ms)
 	if not allow_display or not _primed:
 		return {}
 	var snap: Dictionary = _last_snap
