@@ -2,7 +2,7 @@ extends RefCounted
 ## BetterAnalysis report builder (pure): Markdown, self-contained HTML (inline CSS/SVG), in-game BBCode.
 ## All numbers come from ba_replay.gd analysis; style tags come read-only from style_snapshot.json (player_db snapshot).
 
-const REPORT_VERSION := "0.4.3"
+const REPORT_VERSION := "0.4.4"
 const DIM_LABEL := {"first_touch": "一触处理", "attack_type": "攻球类型", "landing": "落点倾向", "tempo": "节奏", "hit_position": "击球点", "second_touch": "二传/第二触", "speed": "球速"}
 const DIM_ORDER := ["first_touch", "attack_type", "landing", "tempo", "hit_position", "second_touch", "speed"]
 const TONE_LABEL_FIXED := "激情+轻松（7:3）"
@@ -184,7 +184,42 @@ func _resolve_style(raw: String) -> Dictionary:
 			return {"found": true, "canonical": canon2, "entry": P[canon2], "relation": "已确认别名：%s → %s" % [raw, canon2]}
 	return {"found": false, "canonical": "", "entry": {}, "relation": "未收录于 player_db 快照"}
 
-func _support_text(votes: Dictionary) -> String:
+func _support_text(votes: Dictionary, basis: Dictionary = {}) -> String:
+	# 0.4.4 snapshot: player_db 2027-01-02 pooled-majority career aggregation stores tag_basis (pooled sample counts,
+	# trust filters, same-role speed mean). Render those as samples, not per-match "votes"; fall back to legacy tag_votes.
+	if not basis.is_empty():
+		var b := str(basis.get("basis", ""))
+		if b == "pooled_counts":
+			var cnts = basis.get("counts", {})
+			var parts: Array = []
+			if cnts is Dictionary and not cnts.is_empty():
+				var pairs: Array = []
+				var oi := 0
+				for k in cnts:
+					pairs.append([str(k), int(cnts[k]), oi])
+					oi += 1
+				pairs.sort_custom(func(x, y):
+					if int(x[1]) != int(y[1]):
+						return int(x[1]) > int(y[1])
+					return int(x[2]) < int(y[2]))
+				for pr in pairs:
+					parts.append("%s %d" % [str(pr[0]), int(pr[1])])
+			var suffix := "合并样本 %d" % int(basis.get("total", 0))
+			if basis.get("trusted_matches") is Array:
+				suffix += "；可信场 %d" % (basis.get("trusted_matches") as Array).size()
+			if basis.has("tie_break") and basis["tie_break"] != null:
+				suffix += "；同票打破：%s" % str(basis["tie_break"])
+			return ("、".join(PackedStringArray(parts)) + "（" + suffix + "）") if not parts.is_empty() else ("—（" + suffix + "）")
+		elif b == "pooled_same_role_mean":
+			var sparts: Array = []
+			var pm = basis.get("role_peer_mean", null)
+			if pm != null:
+				sparts.append("同角色合并均值 %s" % _num(float(pm), 0))
+			sparts.append("按同角色合并均值比较（单选）")
+			var tg = basis.get("tag", null)
+			if tg != null and str(tg) != "":
+				sparts.append("当前标签：%s" % str(tg))
+			return "；".join(PackedStringArray(sparts))
 	if votes.is_empty(): return "—"
 	var parts: Array = []
 	var counts = votes.get("counts", {})
@@ -314,12 +349,15 @@ func _compare_rows(h: Dictionary, profile: Dictionary) -> Array:
 	var entry: Dictionary = profile.get("entry", {})
 	var tags: Dictionary = entry.get("tags", {})
 	var votes: Dictionary = entry.get("tag_votes", {})
+	var basis_all = entry.get("tag_basis", {})
+	if not (basis_all is Dictionary): basis_all = {}
 	var cur := _derive_current(h)
 	for d in ["first_touch", "attack_type", "landing", "tempo", "hit_position", "second_touch", "speed"]:
 		var ct = tags.get(d, [])
 		var career_tags: Array = ct if ct is Array else []
 		var vv: Dictionary = votes.get(d, {}) if votes.get(d, {}) is Dictionary else {}
-		var row := {"dim": d, "label": str(DIM_LABEL[d]), "career_tags": career_tags, "career_text": ("、".join(PackedStringArray(career_tags)) if not career_tags.is_empty() else "无稳定标签"), "support": _support_text(vv), "rule": _dim_rule(d), "current_n": 0, "threshold": 0, "current_dir": "", "note": "", "status": "insufficient"}
+		var vb: Dictionary = basis_all.get(d, {}) if basis_all.get(d, {}) is Dictionary else {}
+		var row := {"dim": d, "label": str(DIM_LABEL[d]), "career_tags": career_tags, "career_text": ("、".join(PackedStringArray(career_tags)) if not career_tags.is_empty() else "无稳定标签"), "support": _support_text(vv, vb), "rule": _dim_rule(d), "current_n": 0, "threshold": 0, "current_dir": "", "note": "", "status": "insufficient"}
 		match d:
 			"first_touch":
 				row["current_n"] = int(cur["first_n"]); row["threshold"] = 8
@@ -404,7 +442,7 @@ func _compare_rows(h: Dictionary, profile: Dictionary) -> Array:
 					row["status"] = "different"; row["note"] = "本场第二触方向与生涯标签不同；不据此改标签"
 			"speed":
 				row["current_n"] = int(cur["speed_n"]); row["threshold"] = 8
-				var peer_mean := float(vv.get("role_peer_mean", 0.0))
+				var peer_mean := float(vb.get("role_peer_mean", vv.get("role_peer_mean", 0.0))) if vb.get("role_peer_mean", null) != null else float(vv.get("role_peer_mean", 0.0))
 				row["current_dir"] = "近似均值 %s（n=%d；BA 取触球后球速峰值）" % [_num(cur["speed_mean"], 0), int(cur["speed_n"])]
 				if int(cur["speed_n"]) < 8:
 					row["status"] = "insufficient"; row["note"] = "球速样本 %d < 8" % int(cur["speed_n"])
