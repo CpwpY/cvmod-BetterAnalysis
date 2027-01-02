@@ -1,5 +1,25 @@
 # BetterAnalysis 更新日志
 
+## 0.4.4 — 2027-01-02（0.73.2 手机 E21 打手出界漏判修复：完美拦网 +1 双时序认定为拦网触球；style_snapshot 同步最终 player_db 41 场/20 人）
+
+### 问题与根因
+- 真实 0.73.2 手机残局 `replay_20270102_201845.bin`（264,052 B，SHA-256 `0613fe27…b62cc0`）：蓝方人机主攻进攻，CPY 完美拦网触球后球出界，蓝方 0:1。0.4.3 只出 `E01 → E11 → E07`（扣球得分主事件），E21=0、`block_outcome=""`。
+- `ba_engine.gd` 的 `_append_touch` 只按 `ball.state==1 or hit_times==0` 判拦网触球；该残局 CPY 完美拦网触球当帧 `hit_times=1`、state 非 1 → `rec.block=false` → `_pending_block` 未建立 → E21/E23 候选为空；游戏把打手出界记给攻方 `shootScore`（`shoot_n=1`）走 E07。`ba_replay.gd` 事后 `pb_events +1` 的 `block_corrected` 只修统计/触球分类，未修引擎记录；实时路径球状态未变 Block 时同样漏 E21。
+
+### 改动
+- `ba_engine.gd`（唯一引擎改动）：新增 `PB_BLOCK_MARK_TTL_MS=350` 与 `_pb_block_marks`；`perfect_block_event(success=true)` 入口调用 `_register_pb_block_success`（先到/后到双时序、一次性消费、过期清理、换回合清空；`-1` 不登记）：触球已 append 后收到 +1 → 回标匹配 actor 最近触球为 block（engine rec+offline ref）并在前一触为对方 attack 时建 `_pending_block`；+1 先到 → `_append_touch` 消费标记并 `rec.block=true`（offline raw 同步）、建立 `_pending_block`。`_offline_add_touch` 的 raw block 同步用 `rec.block`。不影响普通拦网/发球/二传/进攻识别，E11 输出不变。
+- `ba_engine.gd`：`_handle_point` 先计算 `_block_winner_candidate`：失分方最后触球为拦网触球、得分方=攻方时 `fall_in=false`→E21（P1/rank6.5）、`true`→E23；E21/E23 在 E07/E09/GEN 之前决定并抑制它们（即使 shoot_n>0；`point.kind` 可保持 shoot）；`block_n>0` 的 E10 仍优先；普通无拦网触球扣球仍 E07、出界仍 E09。
+- `ba_report.gd`：`REPORT_VERSION=0.4.4`；`_support_text(votes, basis)` 优先读 `tag_basis`（合并样本/可信场/同角色均值/当前标签），旧快照回退 `tag_votes`；`_compare_rows` 球速读 `tag_basis.speed.role_peer_mean`。0.4.3 三卡与可读性文案保留。
+- `style_snapshot.json`：从最终 player_db（41 场/20 人）重生成，198,338 B，generated_at 2027-01-02T20:53:57+08:00，SHA-256 `1282388c…60678bc`；保持 `ba_style_snapshot/1`；每玩家新增 `tag_basis`（pooled-majority）并派生 `tag_votes` 兼容视图；`rules`/`aliases`/`source_sha256`（players/aliases/tag_rules/matches_manifest）/`valid_matches_n`/`valid_match_ids` 全更新。CPY 37 场（可信 14/不可信 23）一触→帝国之壁；Lobo. 5 场；神 1 场；新玩家 Ruandeleev（2 场）、1234（1 场）入快照。
+- `BetterAnalysis.gd` 仅 `VERSION=0.4.4`；`config.json` 0.4.4/描述更新；`README.md`/`CHANGELOG.md`/`cover.png` 升 0.4.4；`ba_replay.gd`（`ANALYZER_VERSION` 仍 0.4.0）与 `ba_templates.gd` 未动。
+
+### 实测（真实 Steam 0.73.1 隔离环境；报告/分析读最终快照）
+- **真实 clip**：records `E01 f19334 → E11 f19494(CPY) → E21 f19849(主事件)`，E07=0、E23=0；E21 文本“打手出界！蓝方人机主攻这一记进攻打在CPY手上后出界，蓝方拿到这一分，0:1！”；`block_outcome=block_out`、`kind=shoot`、`shoot_n=1`、`fall_in=false`；touches 5 条、CPY block raw=true/corrected=true；special_factors 与 0.4.3 相同（PB success=1/attempts=1/direct=0/saves=0）。
+- **041613 手机整场**：E21=0、E23=1(f=89343)、E11=82、E10=43、E07=20、E09=3 与 0.4.3 相同；E22 9→11、E08 33→41（records 221→231）；points 94/touches 1268/special_factors 全同。
+- **041614 电脑整场**：E21=0、E23=1(f=248851)、E11=82、E10=43、E07=20、E09=3 相同；E22 4→10、E08 35→43（records 218→232）；points 94/touches 1273/special_factors 全同；真实窗口实播 cues 183→189、36/0。
+- E22/E08 变化逐帧审计：041613 新增 17 帧全为 PB-only 拦网触球紧邻下一触、减少 7 帧前触均为 raw block 且同回合已有更早 E22/E08；041614 新增 19 帧（19/19 PB-only）、减少 5 帧均为同回合更早事件取代；明细 `E21_E22_E08_AUDIT.md`/`after_vs_before_diff.json`/`E22_E08_CHANGE_AUDIT.json`。
+- 回归：`_ba_e21_clip_probe_044.gd` **63/0**、`_ba_snapshot_probe_044.gd` **27/0**、advice 111/0、engine040 26/0、旧引擎 57/0、HUD 68/0、设置 39/0、真实 041614 实播 36/0、SF 105/0、parry 51/0。快照探针核对全部 20 人 tags/tag_basis/派生 tag_votes 与最终库一致；抽查 CPY/Lobo./神/Ruandeleev/1234；041614 报告 CPY、144633 报告神显示最新标签与样本。
+
 ## 0.4.3 — 2027-01-02（弹反/完美拦网/接起完美拦网升级为一等可执行建议卡；报告 4.5 补行动摘要）
 
 ### 用户反馈与目标
