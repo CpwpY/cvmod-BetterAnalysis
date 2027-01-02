@@ -1,8 +1,8 @@
 {
   "mod_name": "BetterAnalysis",
   "display_name": "比赛解说与赛后分析",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "author": "CPY",
-  "description": "比赛解说与赛后分析（BetterAnalysis）0.4.3：报告把弹反、完美拦网、接起完美拦网（救起）做成可执行建议卡（本场数据分档 → 训练方向/比赛决策），保留 4.5 专项计数与固定激情+轻松（7:3）解说。纯本地，不联网、无需 API key。",
+  "description": "比赛解说与赛后分析（BetterAnalysis）0.4.4：修复 0.73.2 手机完美拦网触球漏判导致打手出界 E21 缺失（完美拦网 +1 权威认定拦网触球），并同步最新 player_db 生涯标签快照（合并样本口径）；保留专项建议卡与固定激情+轻松（7:3）解说。纯本地，不联网、无需 API key。",
   "aux_script": "BetterAnalysis.gd"
 }
