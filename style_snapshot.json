@@ -1,27 +1,72 @@
 {
  "schema": "ba_style_snapshot/1",
- "generated_at": "2026-12-23T10:27:29+08:00",
+ "generated_at": "2027-01-02T20:53:57+08:00",
  "source": "player_db (read-only career snapshot)",
- "source_note": "仅 read-only 读取 player_db 的生涯标签/样本统计；运行时 mod 不读写 player_db，不联网。标签口径以 player_db 与 tag_rules.json 为准；本快照不替代原始数据库。",
- "valid_matches_n": 15,
+ "source_note": "仅 read-only 读取 player_db 的生涯标签/样本统计；运行时 mod 不读写 player_db，不联网。0.4.4 起生涯标签对应 player_db pooled-majority 口径（tag_basis：合并原始样本计数、一触只汇总可信场、球速同角色合并均值），不再逐场投票；tag_votes 仅为旧读者的兼容视图。标签口径以 player_db 与 tag_rules.json 为准；本快照不替代原始数据库。",
+ "valid_matches_n": 41,
  "valid_match_ids": [
   "20261215_235055",
   "20261216_221643",
   "20261219_165427",
   "20261219_171149",
+  "20261219_225323",
   "20261220_131511",
   "20261220_171419",
   "20261220_193817",
+  "20261221_121636",
+  "20261221_142119",
+  "20261221_175035",
+  "20261221_194903",
   "20261221_232152",
   "20261222_000812",
+  "20261222_005907",
   "20261222_144633",
+  "20261222_174944",
+  "20261222_193530",
+  "20261222_194556",
   "20261222_205057",
   "20261222_231424",
+  "20261222_232836",
   "20261222_234118",
   "20261223_004535",
-  "20261223_012308"
+  "20261223_012308",
+  "20261223_193223",
+  "20261223_194957",
+  "20261224_011225",
+  "20261228_235505",
+  "20261229_213421",
+  "20261229_214721",
+  "20261229_215935",
+  "20261229_231646",
+  "20261229_232651",
+  "20261230_212731",
+  "20270101_012822",
+  "20270101_014718",
+  "20270102_030024",
+  "20270102_034318",
+  "20270102_035213",
+  "20270102_041614"
  ],
  "rules": {
+  "career_aggregation": {
+   "method": "pooled_event_majority",
+   "zh": "累计多数决",
+   "since": "2027-01-02",
+   "user_decision": "用户 2027-01-02 明确：全部都改，改成累计多数决，不要按场数决。",
+   "applies_to": [
+    "first_touch",
+    "attack_type",
+    "landing",
+    "tempo",
+    "hit_position",
+    "second_touch"
+   ],
+   "rule": "每维把该玩家全部有效场次的原始计数相加，按该维原阈值判断样本是否足够，再按原单选规则/平票顺序给出一个生涯主标签；不再逐场投票。",
+   "thresholds_and_tie_rules": "各维样本门槛与单选规则不变（见下）；落点平票顺序 后场>中场>网底；一触平票顺序 好一>弹反>帝国>摘球；节奏 快≥慢→快攻手；击球点 前≥后→前场轰炸手；二触 set>second_atk→团队的大脑，否则出其不意；攻球类型 Kill/(Normal+Kill)>50%→钉地板爱好者，否则平扣爱好者。",
+   "first_touch_scope": "一触累计只汇总可信场次（有 verified dig 动作、非 brUnverified）且不含 unknown 处理；累计样本≥8 且至少有一场可信。",
+   "speed": "球速本来就不是逐场投票：用同主角色全部有效攻球的合并均值与同角色玩家池比较，规则不变。",
+   "per_match_tags": "分场标签仍是单场事件的单选多数，不参与生涯聚合；players.json 的 per_match_tags 与 db/matches/*.json 保留。"
+  },
   "first_touch": {
    "min_dig_actions_trusted": 1,
    "min_first_touches": 8,
@@ -119,14 +164,14 @@
    "min_coverage": 0.5
   },
   "integrity": {
-   "policy_version": "2026-12-23.integrity.v1",
+   "policy_version": "2026-12-23.integrity.v1.1",
    "perfect_block": {
     "raw_field": "perfectBlock",
     "request_field": "perfectBlockRequest",
     "value_success": 1,
     "value_failure": -1,
     "event_type": "sparse",
-    "version_supports_from": "0.72.6",
+    "version_supports_from": "0.72.3（2026-12-23 inbox 原始包实测：0.72.3/4/5 已有该事件字段；旧库只见过0.72.6+；0.71及以前未见）",
     "missing_means": "unobserved_not_zero_not_failure",
     "backfill_rule": "只从原始逐包字段可靠计数回填；未观察槽为 null 并标 observed=false，不推断、不补零",
     "raw_event_stream": "field_events.csv（逐包保留同帧多次更新）"
@@ -162,15 +207,361 @@
   ]
  },
  "players": {
-  "CPY": {
-   "name": "CPY",
-   "matches_n": 13,
+  "1234": {
+   "name": "1234",
+   "matches_n": 1,
    "role_primary": "SubAtker",
    "role_cn": "副攻",
    "role_mix": {
-    "SubAtker": 1197,
-    "SecondAtker": 120,
-    "MainAtker": 36
+    "SubAtker": 66
+   },
+   "aliases": [],
+   "source_names": [
+    "1234"
+   ],
+   "trusted_matches_n": 1,
+   "untrusted_matches_n": 0,
+   "tags": {
+    "first_touch": [
+     "好一！"
+    ],
+    "attack_type": [
+     "平扣爱好者"
+    ],
+    "landing": [
+     "后场神偷"
+    ],
+    "tempo": [
+     "快攻手"
+    ],
+    "hit_position": [
+     "前场轰炸手"
+    ],
+    "second_touch": [
+     "出其不意"
+    ],
+    "speed": [
+     "清风拂山岗"
+    ]
+   },
+   "tag_basis": {
+    "first_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 54,
+      "弹反爱好者": 2,
+      "帝国之壁": 13,
+      "摘球手": 4
+     },
+     "total": 78,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20270101_012822"
+     ],
+     "excluded_untrusted_matches": [],
+     "tie_break": null
+    },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 1,
+      "Normal": 65
+     },
+     "total": 66,
+     "kill_share": 0.0152,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 4,
+      "中场爆破": 1,
+      "网底大师": 0
+     },
+     "total": 5,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 39,
+      "我在等球，你在等什么？": 27
+     },
+     "total": 66,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 20,
+      "后攻": 10,
+      "中场（仅计入样本量，不参与前/后比较）": 36
+     },
+     "total": 66,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 7,
+      "出其不意": 22
+     },
+     "total": 29,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 54,
+      "弹反爱好者": 2,
+      "帝国之壁": 13,
+      "摘球手": 4
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 78,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 1,
+      "Normal": 65
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 66,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 4,
+      "中场爆破": 1,
+      "网底大师": 0
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 5,
+     "min_sample": 5,
+     "tie_break": null
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 39,
+      "我在等球，你在等什么？": 27
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 66,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 20,
+      "后攻": 10,
+      "中场（仅计入样本量，不参与前/后比较）": 36
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 66,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 7,
+      "出其不意": 22
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 29,
+     "min_sample": 5
+    },
+    "speed": {
+     "tag": "清风拂山岗",
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
+    }
+   },
+   "metrics": {
+    "matches_n": 1,
+    "role_primary": "SubAtker",
+    "role_cn": "副攻",
+    "role_mix": {
+     "SubAtker": 66
+    },
+    "attacks": {
+     "Normal": 65,
+     "Kill": 1
+    },
+    "attacks_n": 66,
+    "attacks_known_n": 66,
+    "attack_unknown_n": 0,
+    "attack_kill_share": 0.0152,
+    "attack_normal_share": 0.9848,
+    "attack_origin": {
+     "front": 20,
+     "mid": 36,
+     "back": 10
+    },
+    "attack_origin_n": 66,
+    "attack_origin_share": {
+     "front": 0.303,
+     "mid": 0.5455,
+     "back": 0.1515
+    },
+    "tempo": {
+     "fast": 39,
+     "slow": 27
+    },
+    "tempo_n": 66,
+    "tempo_share": {
+     "fast": 0.5909,
+     "slow": 0.4091
+    },
+    "second": {
+     "set": 7,
+     "second_atk": 22
+    },
+    "second_n": 29,
+    "second_share": {
+     "set": 0.2414,
+     "second_atk": 0.7586
+    },
+    "second_types": {
+     "Normal": 22,
+     "Set": 7
+    },
+    "first_handling": {
+     "parry": 2,
+     "defend": 54,
+     "body": 4,
+     "block": 13,
+     "atk_first_slow": 1,
+     "active_air": 2,
+     "active_ground": 2
+    },
+    "first_total": 78,
+    "first_handling_share": {
+     "parry": 0.0256,
+     "defend": 0.6923,
+     "body": 0.0513,
+     "block": 0.1667,
+     "atk_first_slow": 0.0128,
+     "active_air": 0.0256,
+     "active_ground": 0.0256
+    },
+    "shoot": 8,
+    "block": 7,
+    "ace": 1,
+    "points": 16,
+    "landing": {
+     "front": 0,
+     "mid": 1,
+     "back": 4
+    },
+    "landing_n": 5,
+    "landing_share": {
+     "front": 0.0,
+     "mid": 0.2,
+     "back": 0.8
+    },
+    "block_touches": 13,
+    "speed": {
+     "n": 66,
+     "mean": 4749.2637,
+     "by_role": {
+      "SubAtker": {
+       "n": 66,
+       "mean": 4749.2637
+      }
+     },
+     "primary_role_n": 66,
+     "primary_role_mean": 4749.2637
+    },
+    "speed_n": 66,
+    "speed_mean": 4749.2637
+   },
+   "per_match_tags": {
+    "20270101_012822": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    }
+   }
+  },
+  "CPY": {
+   "name": "CPY",
+   "matches_n": 37,
+   "role_primary": "SubAtker",
+   "role_cn": "副攻",
+   "role_mix": {
+    "SubAtker": 2210,
+    "SecondAtker": 291,
+    "MainAtker": 57
    },
    "aliases": [
     "CpwpY"
@@ -179,11 +570,11 @@
     "CPY",
     "CpwpY"
    ],
-   "trusted_matches_n": 6,
-   "untrusted_matches_n": 7,
+   "trusted_matches_n": 14,
+   "untrusted_matches_n": 23,
    "tags": {
     "first_touch": [
-     "摘球手"
+     "帝国之壁"
     ],
     "attack_type": [
      "平扣爱好者"
@@ -204,102 +595,340 @@
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 6,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 238,
+      "弹反爱好者": 156,
+      "帝国之壁": 411,
+      "摘球手": 164
+     },
+     "total": 1265,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261220_131511",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
       "20261222_205057",
       "20261222_231424",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261223_194957",
+      "20261229_215935",
+      "20270102_035213",
+      "20270102_041614"
      ],
-     "counts": {
-      "弹反爱好者": 2,
-      "摘球手": 2,
-      "帝国之壁": 1,
-      "好一！": 1
-     },
-     "tie_break": "pooled:摘球手"
-    },
-    "attack_type": {
-     "eligible_n": 9,
-     "eligible_matches": [
+     "excluded_untrusted_matches": [
       "20261215_235055",
       "20261216_221643",
-      "20261220_131511",
+      "20261219_165427",
+      "20261219_171149",
       "20261220_193817",
+      "20261221_121636",
+      "20261221_142119",
+      "20261221_194903",
+      "20261221_232152",
       "20261222_000812",
-      "20261222_205057",
-      "20261222_231424",
-      "20261223_004535",
-      "20261223_012308"
+      "20261222_005907",
+      "20261223_193223",
+      "20261224_011225",
+      "20261228_235505",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_231646",
+      "20261229_232651",
+      "20261230_212731",
+      "20270101_012822",
+      "20270101_014718",
+      "20270102_030024",
+      "20270102_034318"
      ],
-     "counts": {
-      "平扣爱好者": 9
-     },
      "tie_break": null
     },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 618,
+      "Normal": 1617
+     },
+     "total": 2235,
+     "kill_share": 0.2765,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
     "landing": {
-     "eligible_n": 7,
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 217,
+      "中场爆破": 96,
+      "网底大师": 73
+     },
+     "total": 386,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 1805,
+      "我在等球，你在等什么？": 695
+     },
+     "total": 2500,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 640,
+      "后攻": 199,
+      "中场（仅计入样本量，不参与前/后比较）": 1661
+     },
+     "total": 2500,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 839,
+      "出其不意": 766
+     },
+     "total": 1605,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 238,
+      "弹反爱好者": 156,
+      "帝国之壁": 411,
+      "摘球手": 164
+     },
+     "eligible_n": 14,
+     "eligible_matches": [
+      "20261220_131511",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
+      "20261222_205057",
+      "20261222_231424",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_004535",
+      "20261223_012308",
+      "20261223_194957",
+      "20261229_215935",
+      "20270102_035213",
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 1265,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 618,
+      "Normal": 1617
+     },
+     "eligible_n": 30,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
       "20261220_131511",
       "20261220_193817",
+      "20261221_121636",
+      "20261221_142119",
+      "20261221_194903",
       "20261222_000812",
+      "20261222_005907",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
+      "20261222_205057",
       "20261222_231424",
-      "20261223_012308"
+      "20261222_232836",
+      "20261223_004535",
+      "20261223_012308",
+      "20261223_193223",
+      "20261223_194957",
+      "20261224_011225",
+      "20261228_235505",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935",
+      "20261229_232651",
+      "20261230_212731",
+      "20270101_012822",
+      "20270101_014718",
+      "20270102_030024",
+      "20270102_041614"
      ],
+     "basis": "pooled_counts",
+     "total": 2235,
+     "min_sample": 8
+    },
+    "landing": {
      "counts": {
-      "后场神偷": 6,
-      "中场爆破": 1
+      "后场神偷": 217,
+      "中场爆破": 96,
+      "网底大师": 73
      },
+     "eligible_n": 24,
+     "eligible_matches": [
+      "20261215_235055",
+      "20261216_221643",
+      "20261220_131511",
+      "20261220_193817",
+      "20261221_142119",
+      "20261221_194903",
+      "20261222_000812",
+      "20261222_005907",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
+      "20261222_231424",
+      "20261223_012308",
+      "20261223_193223",
+      "20261223_194957",
+      "20261228_235505",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935",
+      "20261230_212731",
+      "20270101_014718",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 386,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 10,
+     "counts": {
+      "快攻手": 1805,
+      "我在等球，你在等什么？": 695
+     },
+     "eligible_n": 32,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
       "20261219_171149",
       "20261220_131511",
       "20261220_193817",
+      "20261221_121636",
+      "20261221_142119",
+      "20261221_194903",
       "20261222_000812",
+      "20261222_005907",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
       "20261222_205057",
       "20261222_231424",
+      "20261222_232836",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261223_193223",
+      "20261223_194957",
+      "20261224_011225",
+      "20261228_235505",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935",
+      "20261229_232651",
+      "20261230_212731",
+      "20270101_012822",
+      "20270101_014718",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
      ],
-     "counts": {
-      "快攻手": 9,
-      "我在等球，你在等什么？": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 2500,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 10,
+     "counts": {
+      "前场轰炸手": 640,
+      "后攻": 199,
+      "中场（仅计入样本量，不参与前/后比较）": 1661
+     },
+     "eligible_n": 32,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
       "20261219_171149",
       "20261220_131511",
       "20261220_193817",
+      "20261221_121636",
+      "20261221_142119",
+      "20261221_194903",
       "20261222_000812",
+      "20261222_005907",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
       "20261222_205057",
       "20261222_231424",
+      "20261222_232836",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261223_193223",
+      "20261223_194957",
+      "20261224_011225",
+      "20261228_235505",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935",
+      "20261229_232651",
+      "20261230_212731",
+      "20270101_012822",
+      "20270101_014718",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
      ],
-     "counts": {
-      "前场轰炸手": 8,
-      "后攻": 2
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 2500,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 13,
+     "counts": {
+      "团队的大脑": 839,
+      "出其不意": 766
+     },
+     "eligible_n": 36,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
@@ -307,119 +936,163 @@
       "20261219_171149",
       "20261220_131511",
       "20261220_193817",
+      "20261221_121636",
+      "20261221_142119",
+      "20261221_194903",
       "20261221_232152",
       "20261222_000812",
+      "20261222_005907",
+      "20261222_174944",
+      "20261222_193530",
+      "20261222_194556",
       "20261222_205057",
       "20261222_231424",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261223_193223",
+      "20261223_194957",
+      "20261224_011225",
+      "20261228_235505",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935",
+      "20261229_232651",
+      "20261230_212731",
+      "20270101_012822",
+      "20270101_014718",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_035213",
+      "20270102_041614"
      ],
-     "counts": {
-      "出其不意": 6,
-      "团队的大脑": 7
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 1605,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 13,
+    "matches_n": 37,
     "role_primary": "SubAtker",
     "role_cn": "副攻",
     "role_mix": {
-     "SubAtker": 1197,
-     "SecondAtker": 120,
-     "MainAtker": 36
+     "SubAtker": 2210,
+     "SecondAtker": 291,
+     "MainAtker": 57
     },
     "attacks": {
-     "Normal": 983,
-     "Kill": 257,
+     "Normal": 1617,
+     "Kill": 618,
      "Unknown": 38,
-     "HighUnPass": 5,
-     "CustomAngle": 70
+     "HighUnPass": 58,
+     "CustomAngle": 227
     },
-    "attacks_n": 1353,
-    "attacks_known_n": 1240,
+    "attacks_n": 2558,
+    "attacks_known_n": 2235,
     "attack_unknown_n": 38,
-    "attack_kill_share": 0.2073,
-    "attack_normal_share": 0.7927,
+    "attack_kill_share": 0.2765,
+    "attack_normal_share": 0.7235,
     "attack_origin": {
-     "front": 331,
-     "mid": 936,
-     "back": 81
+     "front": 640,
+     "mid": 1661,
+     "back": 199
     },
-    "attack_origin_n": 1348,
+    "attack_origin_n": 2500,
     "attack_origin_share": {
-     "front": 0.24554896142433236,
-     "mid": 0.6943620178041543,
-     "back": 0.06008902077151335
+     "front": 0.256,
+     "mid": 0.6644,
+     "back": 0.0796
     },
     "tempo": {
-     "fast": 950,
-     "slow": 398
+     "fast": 1805,
+     "slow": 695
     },
-    "tempo_n": 1348,
+    "tempo_n": 2500,
     "tempo_share": {
-     "fast": 0.7047477744807121,
-     "slow": 0.2952522255192878
+     "fast": 0.722,
+     "slow": 0.278
     },
     "second": {
-     "set": 476,
-     "second_atk": 372
+     "set": 839,
+     "second_atk": 766
     },
-    "second_n": 848,
+    "second_n": 1605,
     "second_share": {
-     "set": 0.5613207547169812,
-     "second_atk": 0.4386792452830189
+     "set": 0.5227,
+     "second_atk": 0.4773
     },
     "second_types": {
      "Unknown": 17,
-     "Normal": 246,
-     "Kill": 65,
-     "Set": 476,
-     "HighUnPass": 4,
-     "CustomAngle": 40
+     "Normal": 500,
+     "Kill": 161,
+     "Set": 839,
+     "HighUnPass": 10,
+     "CustomAngle": 78
     },
     "first_handling": {
-     "block": 148,
-     "parry": 108,
-     "defend": 125,
-     "body": 201,
-     "atk_first_slow": 36,
-     "active_air": 111,
-     "active_ground": 43
+     "block": 411,
+     "parry": 156,
+     "defend": 238,
+     "body": 221,
+     "atk_first_slow": 75,
+     "active_air": 117,
+     "active_ground": 47
     },
-    "first_total": 772,
+    "first_total": 1265,
     "first_handling_share": {
-     "block": 0.19170984455958548,
-     "parry": 0.13989637305699482,
-     "defend": 0.16191709844559585,
-     "body": 0.2603626943005181,
-     "atk_first_slow": 0.046632124352331605,
-     "active_air": 0.14378238341968913,
-     "active_ground": 0.05569948186528497
+     "block": 0.3249,
+     "parry": 0.1233,
+     "defend": 0.1881,
+     "body": 0.1747,
+     "atk_first_slow": 0.0593,
+     "active_air": 0.0925,
+     "active_ground": 0.0372
     },
-    "shoot": 214,
-    "block": 66,
-    "ace": 13,
-    "points": 293,
+    "shoot": 461,
+    "block": 316,
+    "ace": 25,
+    "points": 802,
     "landing": {
-     "front": 33,
-     "mid": 42,
-     "back": 111
+     "front": 73,
+     "mid": 96,
+     "back": 217
     },
-    "landing_n": 186,
+    "landing_n": 386,
     "landing_share": {
-     "front": 0.1774193548387097,
-     "mid": 0.22580645161290322,
-     "back": 0.5967741935483871
+     "front": 0.1891,
+     "mid": 0.2487,
+     "back": 0.5622
     },
-    "block_touches": 238
+    "block_touches": 1042,
+    "speed": {
+     "n": 2500,
+     "mean": 4549.1782,
+     "by_role": {
+      "SubAtker": {
+       "n": 2170,
+       "mean": 4767.1483
+      },
+      "SecondAtker": {
+       "n": 275,
+       "mean": 3056.2484
+      },
+      "MainAtker": {
+       "n": 55,
+       "mean": 3413.9155
+      }
+     },
+     "primary_role_n": 2170,
+     "primary_role_mean": 4767.1483
+    },
+    "speed_n": 2500,
+    "speed_mean": 4549.1782
    },
    "per_match_tags": {
     "20261215_235055": {
@@ -536,6 +1209,67 @@
       "谁开的炮？！"
      ]
     },
+    "20261221_121636": {
+     "first_touch": [],
+     "attack_type": [
+      "钉地板爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261221_142119": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261221_194903": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
     "20261221_232152": {
      "first_touch": [],
      "attack_type": [],
@@ -563,6 +1297,94 @@
      ],
      "second_touch": [
       "团队的大脑"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261222_005907": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261222_174944": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261222_193530": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "后攻"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
+    },
+    "20261222_194556": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "钉地板爱好者"
+     ],
+     "landing": [
+      "网底大师"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
      ],
      "speed": [
       "清风拂山岗"
@@ -611,6 +1433,25 @@
      "speed": [
       "谁开的炮？！"
      ]
+    },
+    "20261222_232836": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
     },
     "20261222_234118": {
      "first_touch": [
@@ -668,17 +1509,321 @@
      "speed": [
       "清风拂山岗"
      ]
+    },
+    "20261223_193223": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261223_194957": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261224_011225": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20261228_235505": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261229_213421": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261229_214721": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261229_215935": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20261229_231646": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20261229_232651": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20261230_212731": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20270101_012822": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "后攻"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20270101_014718": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
+    },
+    "20270102_030024": {
+     "first_touch": [],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "后攻"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20270102_034318": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20270102_035213": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20270102_041614": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
     }
    }
   },
   "HMM": {
    "name": "HMM",
-   "matches_n": 3,
-   "role_primary": "SecondAtker",
-   "role_cn": "二传",
+   "matches_n": 8,
+   "role_primary": "SubAtker",
+   "role_cn": "副攻",
    "role_mix": {
-    "SubAtker": 31,
-    "SecondAtker": 157,
+    "SubAtker": 360,
+    "SecondAtker": 175,
     "MainAtker": 28
    },
    "aliases": [
@@ -688,11 +1833,11 @@
     "HMM",
     "忽梦"
    ],
-   "trusted_matches_n": 3,
+   "trusted_matches_n": 8,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
-     "好一！"
+     "摘球手"
     ],
     "attack_type": [],
     "landing": [
@@ -705,171 +1850,340 @@
      "前场轰炸手"
     ],
     "second_touch": [
-     "出其不意"
+     "团队的大脑"
     ],
     "speed": [
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 3,
-     "eligible_matches": [
-      "20261219_165427",
-      "20261222_231424",
-      "20261222_234118"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "好一！": 2,
-      "摘球手": 1
+      "好一！": 126,
+      "弹反爱好者": 131,
+      "帝国之壁": 106,
+      "摘球手": 161
      },
+     "total": 624,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261219_165427",
+      "20261221_142119",
+      "20261222_231424",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_193223",
+      "20261223_194957",
+      "20261230_212731"
+     ],
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 0,
-     "eligible_matches": [],
-     "counts": {},
-     "tie_break": null
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261222_231424",
-      "20261222_234118"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "中场爆破": 2
+      "后场神偷": 15,
+      "中场爆破": 37,
+      "网底大师": 19
      },
+     "total": 71,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 373,
+      "我在等球，你在等什么？": 190
+     },
+     "total": 563,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 223,
+      "后攻": 30,
+      "中场（仅计入样本量，不参与前/后比较）": 310
+     },
+     "total": 563,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 153,
+      "出其不意": 142
+     },
+     "total": 295,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 126,
+      "弹反爱好者": 131,
+      "帝国之壁": 106,
+      "摘球手": 161
+     },
+     "eligible_n": 8,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261221_142119",
+      "20261222_231424",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_193223",
+      "20261223_194957",
+      "20261230_212731"
+     ],
+     "basis": "pooled_counts",
+     "total": 624,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 15,
+      "中场爆破": 37,
+      "网底大师": 19
+     },
+     "eligible_n": 7,
+     "eligible_matches": [
+      "20261221_142119",
+      "20261222_231424",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_193223",
+      "20261223_194957",
+      "20261230_212731"
+     ],
+     "basis": "pooled_counts",
+     "total": 71,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 3,
+     "counts": {
+      "快攻手": 373,
+      "我在等球，你在等什么？": 190
+     },
+     "eligible_n": 8,
      "eligible_matches": [
       "20261219_165427",
+      "20261221_142119",
       "20261222_231424",
-      "20261222_234118"
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_193223",
+      "20261223_194957",
+      "20261230_212731"
      ],
-     "counts": {
-      "快攻手": 3
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 563,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 3,
+     "counts": {
+      "前场轰炸手": 223,
+      "后攻": 30,
+      "中场（仅计入样本量，不参与前/后比较）": 310
+     },
+     "eligible_n": 8,
      "eligible_matches": [
       "20261219_165427",
+      "20261221_142119",
       "20261222_231424",
-      "20261222_234118"
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_193223",
+      "20261223_194957",
+      "20261230_212731"
      ],
-     "counts": {
-      "前场轰炸手": 3
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 563,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 3,
+     "counts": {
+      "团队的大脑": 153,
+      "出其不意": 142
+     },
+     "eligible_n": 8,
      "eligible_matches": [
       "20261219_165427",
+      "20261221_142119",
       "20261222_231424",
-      "20261222_234118"
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_193223",
+      "20261223_194957",
+      "20261230_212731"
      ],
-     "counts": {
-      "出其不意": 2,
-      "团队的大脑": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 295,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 2626.53,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 3,
-    "role_primary": "SecondAtker",
-    "role_cn": "二传",
+    "matches_n": 8,
+    "role_primary": "SubAtker",
+    "role_cn": "副攻",
     "role_mix": {
-     "SubAtker": 31,
-     "SecondAtker": 157,
+     "SubAtker": 360,
+     "SecondAtker": 175,
      "MainAtker": 28
     },
     "attacks": {
-     "CustomAngle": 216
+     "CustomAngle": 563
     },
-    "attacks_n": 216,
+    "attacks_n": 563,
     "attacks_known_n": 0,
     "attack_unknown_n": 0,
-    "attack_kill_share": null,
-    "attack_normal_share": null,
     "attack_origin": {
-     "front": 99,
-     "mid": 95,
-     "back": 22
+     "front": 223,
+     "mid": 310,
+     "back": 30
     },
-    "attack_origin_n": 216,
+    "attack_origin_n": 563,
     "attack_origin_share": {
-     "front": 0.4583333333333333,
-     "mid": 0.4398148148148148,
-     "back": 0.10185185185185185
+     "front": 0.3961,
+     "mid": 0.5506,
+     "back": 0.0533
     },
     "tempo": {
-     "fast": 128,
-     "slow": 88
+     "fast": 373,
+     "slow": 190
     },
-    "tempo_n": 216,
+    "tempo_n": 563,
     "tempo_share": {
-     "fast": 0.5925925925925926,
-     "slow": 0.4074074074074074
+     "fast": 0.6625,
+     "slow": 0.3375
     },
     "second": {
-     "set": 110,
-     "second_atk": 88
+     "set": 153,
+     "second_atk": 142
     },
-    "second_n": 198,
+    "second_n": 295,
     "second_share": {
-     "set": 0.5555555555555556,
-     "second_atk": 0.4444444444444444
+     "set": 0.5186,
+     "second_atk": 0.4814
     },
     "second_types": {
-     "Set": 110,
-     "CustomAngle": 88
+     "Set": 153,
+     "CustomAngle": 142
     },
     "first_handling": {
-     "defend": 57,
-     "block": 31,
-     "active_air": 42,
-     "parry": 38,
-     "active_ground": 13,
-     "atk_first_slow": 48,
-     "body": 2
+     "defend": 126,
+     "block": 106,
+     "active_air": 51,
+     "parry": 131,
+     "active_ground": 110,
+     "atk_first_slow": 85,
+     "body": 15
     },
-    "first_total": 231,
+    "first_total": 624,
     "first_handling_share": {
-     "defend": 0.24675324675324675,
-     "block": 0.1341991341991342,
-     "active_air": 0.18181818181818182,
-     "parry": 0.1645021645021645,
-     "active_ground": 0.05627705627705628,
-     "atk_first_slow": 0.2077922077922078,
-     "body": 0.008658008658008658
+     "defend": 0.2019,
+     "block": 0.1699,
+     "active_air": 0.0817,
+     "parry": 0.2099,
+     "active_ground": 0.1763,
+     "atk_first_slow": 0.1362,
+     "body": 0.024
     },
-    "shoot": 30,
-    "block": 10,
-    "ace": 8,
-    "points": 48,
+    "shoot": 95,
+    "block": 43,
+    "ace": 11,
+    "points": 149,
     "landing": {
-     "front": 1,
-     "mid": 18,
-     "back": 4
+     "front": 19,
+     "mid": 37,
+     "back": 15
     },
-    "landing_n": 23,
+    "landing_n": 71,
     "landing_share": {
-     "front": 0.043478260869565216,
-     "mid": 0.782608695652174,
-     "back": 0.17391304347826086
+     "front": 0.2676,
+     "mid": 0.5211,
+     "back": 0.2113
     },
-    "block_touches": 31
+    "block_touches": 106,
+    "speed": {
+     "n": 563,
+     "mean": 3883.2711,
+     "by_role": {
+      "SubAtker": {
+       "n": 360,
+       "mean": 4599.0136
+      },
+      "SecondAtker": {
+       "n": 175,
+       "mean": 2503.2541
+      },
+      "MainAtker": {
+       "n": 28,
+       "mean": 3305.9738
+      }
+     },
+     "primary_role_n": 360,
+     "primary_role_mean": 4599.0136
+    },
+    "speed_n": 563,
+    "speed_mean": 3883.2711
    },
    "per_match_tags": {
     "20261219_165427": {
@@ -878,6 +2192,27 @@
      ],
      "attack_type": [],
      "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261221_142119": {
+     "first_touch": [
+      "弹反爱好者"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
      "tempo": [
       "快攻手"
      ],
@@ -912,6 +2247,27 @@
       "清风拂山岗"
      ]
     },
+    "20261222_232836": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
     "20261222_234118": {
      "first_touch": [
       "好一！"
@@ -930,30 +2286,96 @@
       "出其不意"
      ],
      "speed": []
+    },
+    "20261223_193223": {
+     "first_touch": [
+      "弹反爱好者"
+     ],
+     "attack_type": [],
+     "landing": [
+      "网底大师"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261223_194957": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [
+      "网底大师"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261230_212731": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
     }
    }
   },
   "Lobo.": {
    "name": "Lobo.",
-   "matches_n": 1,
+   "matches_n": 5,
    "role_primary": "SubAtker",
    "role_cn": "副攻",
    "role_mix": {
-    "MainAtker": 1,
-    "SubAtker": 26
+    "MainAtker": 24,
+    "SubAtker": 88,
+    "SecondAtker": 43
    },
    "aliases": [],
    "source_names": [
     "Lobo."
    ],
-   "trusted_matches_n": 1,
+   "trusted_matches_n": 5,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
      "好一！"
     ],
     "attack_type": [],
-    "landing": [],
+    "landing": [
+     "中场爆破"
+    ],
     "tempo": [
      "快攻手"
     ],
@@ -961,155 +2383,318 @@
      "前场轰炸手"
     ],
     "second_touch": [
-     "出其不意"
+     "团队的大脑"
     ],
     "speed": [
-     "清风拂山岗"
+     "谁开的炮？！"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261219_171149"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "好一！": 1
+      "好一！": 77,
+      "弹反爱好者": 25,
+      "帝国之壁": 57,
+      "摘球手": 41
      },
+     "total": 220,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261219_171149",
+      "20261229_231646",
+      "20261229_232651",
+      "20270101_012822",
+      "20270101_014718"
+     ],
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 0,
-     "eligible_matches": [],
-     "counts": {},
-     "tie_break": null
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 6,
+      "中场爆破": 9,
+      "网底大师": 0
+     },
+     "total": 15,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 104,
+      "我在等球，你在等什么？": 51
+     },
+     "total": 155,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 44,
+      "后攻": 12,
+      "中场（仅计入样本量，不参与前/后比较）": 99
+     },
+     "total": 155,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 81,
+      "出其不意": 46
+     },
+     "total": 127,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 77,
+      "弹反爱好者": 25,
+      "帝国之壁": 57,
+      "摘球手": 41
+     },
+     "eligible_n": 5,
+     "eligible_matches": [
+      "20261219_171149",
+      "20261229_231646",
+      "20261229_232651",
+      "20270101_012822",
+      "20270101_014718"
+     ],
+     "basis": "pooled_counts",
+     "total": 220,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
      "eligible_n": 0,
      "eligible_matches": [],
-     "counts": {},
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 6,
+      "中场爆破": 9,
+      "网底大师": 0
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261229_232651",
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 15,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261219_171149"
-     ],
      "counts": {
-      "快攻手": 1
+      "快攻手": 104,
+      "我在等球，你在等什么？": 51
      },
-     "tie_break": null
+     "eligible_n": 4,
+     "eligible_matches": [
+      "20261219_171149",
+      "20261229_232651",
+      "20270101_012822",
+      "20270101_014718"
+     ],
+     "basis": "pooled_counts",
+     "total": 155,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261219_171149"
-     ],
      "counts": {
-      "前场轰炸手": 1
+      "前场轰炸手": 44,
+      "后攻": 12,
+      "中场（仅计入样本量，不参与前/后比较）": 99
      },
-     "tie_break": null
+     "eligible_n": 4,
+     "eligible_matches": [
+      "20261219_171149",
+      "20261229_232651",
+      "20270101_012822",
+      "20270101_014718"
+     ],
+     "basis": "pooled_counts",
+     "total": 155,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261219_171149"
-     ],
      "counts": {
-      "出其不意": 1
+      "团队的大脑": 81,
+      "出其不意": 46
      },
-     "tie_break": null
+     "eligible_n": 5,
+     "eligible_matches": [
+      "20261219_171149",
+      "20261229_231646",
+      "20261229_232651",
+      "20270101_012822",
+      "20270101_014718"
+     ],
+     "basis": "pooled_counts",
+     "total": 127,
+     "min_sample": 5
     },
     "speed": {
-     "tag": "清风拂山岗",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "tag": "谁开的炮？！",
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 1,
+    "matches_n": 5,
     "role_primary": "SubAtker",
     "role_cn": "副攻",
     "role_mix": {
-     "MainAtker": 1,
-     "SubAtker": 26
+     "MainAtker": 24,
+     "SubAtker": 88,
+     "SecondAtker": 43
     },
     "attacks": {
-     "CustomAngle": 27
+     "CustomAngle": 155
     },
-    "attacks_n": 27,
+    "attacks_n": 155,
     "attacks_known_n": 0,
     "attack_unknown_n": 0,
-    "attack_kill_share": null,
-    "attack_normal_share": null,
     "attack_origin": {
-     "front": 7,
-     "mid": 20,
-     "back": 0
+     "front": 44,
+     "mid": 99,
+     "back": 12
     },
-    "attack_origin_n": 27,
+    "attack_origin_n": 155,
     "attack_origin_share": {
-     "front": 0.25925925925925924,
-     "mid": 0.7407407407407407,
-     "back": 0.0
+     "front": 0.2839,
+     "mid": 0.6387,
+     "back": 0.0774
     },
     "tempo": {
-     "fast": 16,
-     "slow": 11
+     "fast": 104,
+     "slow": 51
     },
-    "tempo_n": 27,
+    "tempo_n": 155,
     "tempo_share": {
-     "fast": 0.5925925925925926,
-     "slow": 0.4074074074074074
+     "fast": 0.671,
+     "slow": 0.329
     },
     "second": {
-     "set": 3,
-     "second_atk": 10
+     "set": 81,
+     "second_atk": 46
     },
-    "second_n": 13,
+    "second_n": 127,
     "second_share": {
-     "set": 0.23076923076923078,
-     "second_atk": 0.7692307692307693
+     "set": 0.6378,
+     "second_atk": 0.3622
     },
     "second_types": {
-     "CustomAngle": 10,
-     "Set": 3
+     "CustomAngle": 46,
+     "Set": 81
     },
     "first_handling": {
-     "parry": 2,
-     "block": 3,
-     "defend": 18,
-     "atk_first_slow": 4,
-     "active_air": 3,
+     "parry": 25,
+     "block": 57,
+     "defend": 77,
+     "atk_first_slow": 19,
+     "active_air": 29,
      "body": 1,
-     "active_ground": 1
+     "active_ground": 12
     },
-    "first_total": 32,
+    "first_total": 220,
     "first_handling_share": {
-     "parry": 0.0625,
-     "block": 0.09375,
-     "defend": 0.5625,
-     "atk_first_slow": 0.125,
-     "active_air": 0.09375,
-     "body": 0.03125,
-     "active_ground": 0.03125
+     "parry": 0.1136,
+     "block": 0.2591,
+     "defend": 0.35,
+     "atk_first_slow": 0.0864,
+     "active_air": 0.1318,
+     "body": 0.0045,
+     "active_ground": 0.0545
     },
-    "shoot": 2,
-    "block": 0,
-    "ace": 2,
-    "points": 4,
+    "shoot": 24,
+    "block": 19,
+    "ace": 4,
+    "points": 47,
     "landing": {
      "front": 0,
-     "mid": 0,
-     "back": 1
+     "mid": 9,
+     "back": 6
     },
-    "landing_n": 1,
+    "landing_n": 15,
     "landing_share": {
      "front": 0.0,
-     "mid": 0.0,
-     "back": 1.0
+     "mid": 0.6,
+     "back": 0.4
     },
-    "block_touches": 3
+    "block_touches": 57,
+    "speed": {
+     "n": 155,
+     "mean": 4405.8099,
+     "by_role": {
+      "MainAtker": {
+       "n": 24,
+       "mean": 3130.213
+      },
+      "SubAtker": {
+       "n": 88,
+       "mean": 5187.9146
+      },
+      "SecondAtker": {
+       "n": 43,
+       "mean": 3517.1846
+      }
+     },
+     "primary_role_n": 88,
+     "primary_role_mean": 5187.9146
+    },
+    "speed_n": 155,
+    "speed_mean": 4405.8099
    },
    "per_match_tags": {
     "20261219_171149": {
@@ -1130,6 +2715,78 @@
      "speed": [
       "清风拂山岗"
      ]
+    },
+    "20261229_231646": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20261229_232651": {
+     "first_touch": [
+      "弹反爱好者"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "后攻"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20270101_012822": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20270101_014718": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
     }
    }
   },
@@ -1168,67 +2825,186 @@
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 1,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 6,
+      "弹反爱好者": 1,
+      "帝国之壁": 1,
+      "摘球手": 0
+     },
+     "total": 12,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261219_165427"
      ],
-     "counts": {
-      "好一！": 1
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 10,
+      "Normal": 4
+     },
+     "total": 14,
+     "kill_share": 0.7143,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 1,
+      "网底大师": 1
+     },
+     "total": 3,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 10,
+      "我在等球，你在等什么？": 4
+     },
+     "total": 14,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 8,
+      "后攻": 0,
+      "中场（仅计入样本量，不参与前/后比较）": 6
+     },
+     "total": 14,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 0,
+      "出其不意": 6
+     },
+     "total": 6,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 6,
+      "弹反爱好者": 1,
+      "帝国之壁": 1,
+      "摘球手": 0
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261219_165427"
      ],
-     "counts": {
-      "钉地板爱好者": 1
-     },
+     "basis": "pooled_counts",
+     "total": 12,
+     "min_sample": 8,
      "tie_break": null
     },
+    "attack_type": {
+     "counts": {
+      "Kill": 10,
+      "Normal": 4
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_165427"
+     ],
+     "basis": "pooled_counts",
+     "total": 14,
+     "min_sample": 8
+    },
     "landing": {
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 1,
+      "网底大师": 1
+     },
      "eligible_n": 0,
      "eligible_matches": [],
-     "counts": {},
+     "basis": "pooled_counts",
+     "total": 3,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
+     "counts": {
+      "快攻手": 10,
+      "我在等球，你在等什么？": 4
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261219_165427"
      ],
-     "counts": {
-      "快攻手": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 14,
+     "min_sample": 8
     },
     "hit_position": {
+     "counts": {
+      "前场轰炸手": 8,
+      "后攻": 0,
+      "中场（仅计入样本量，不参与前/后比较）": 6
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261219_165427"
      ],
-     "counts": {
-      "前场轰炸手": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 14,
+     "min_sample": 8
     },
     "second_touch": {
+     "counts": {
+      "团队的大脑": 0,
+      "出其不意": 6
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261219_165427"
      ],
-     "counts": {
-      "出其不意": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
@@ -1254,8 +3030,8 @@
     },
     "attack_origin_n": 14,
     "attack_origin_share": {
-     "front": 0.5714285714285714,
-     "mid": 0.42857142857142855,
+     "front": 0.5714,
+     "mid": 0.4286,
      "back": 0.0
     },
     "tempo": {
@@ -1264,8 +3040,8 @@
     },
     "tempo_n": 14,
     "tempo_share": {
-     "fast": 0.7142857142857143,
-     "slow": 0.2857142857142857
+     "fast": 0.7143,
+     "slow": 0.2857
     },
     "second": {
      "set": 0,
@@ -1289,9 +3065,9 @@
     "first_total": 12,
     "first_handling_share": {
      "defend": 0.5,
-     "parry": 0.08333333333333333,
-     "atk_first_slow": 0.3333333333333333,
-     "block": 0.08333333333333333
+     "parry": 0.0833,
+     "atk_first_slow": 0.3333,
+     "block": 0.0833
     },
     "shoot": 5,
     "block": 0,
@@ -1304,11 +3080,25 @@
     },
     "landing_n": 3,
     "landing_share": {
-     "front": 0.3333333333333333,
-     "mid": 0.3333333333333333,
-     "back": 0.3333333333333333
+     "front": 0.3333,
+     "mid": 0.3333,
+     "back": 0.3333
     },
-    "block_touches": 1
+    "block_touches": 1,
+    "speed": {
+     "n": 14,
+     "mean": 4738.0545,
+     "by_role": {
+      "SubAtker": {
+       "n": 14,
+       "mean": 4738.0545
+      }
+     },
+     "primary_role_n": 14,
+     "primary_role_mean": 4738.0545
+    },
+    "speed_n": 14,
+    "speed_mean": 4738.0545
    },
    "per_match_tags": {
     "20261219_165427": {
@@ -1334,21 +3124,362 @@
     }
    }
   },
+  "Ruandeleev": {
+   "name": "Ruandeleev",
+   "matches_n": 2,
+   "role_primary": "SecondAtker",
+   "role_cn": "二传",
+   "role_mix": {
+    "SecondAtker": 39
+   },
+   "aliases": [],
+   "source_names": [
+    "Ruandeleev"
+   ],
+   "trusted_matches_n": 1,
+   "untrusted_matches_n": 1,
+   "tags": {
+    "first_touch": [
+     "好一！"
+    ],
+    "attack_type": [],
+    "landing": [
+     "中场爆破"
+    ],
+    "tempo": [
+     "我在等球，你在等什么？"
+    ],
+    "hit_position": [
+     "前场轰炸手"
+    ],
+    "second_touch": [
+     "团队的大脑"
+    ],
+    "speed": [
+     "谁开的炮？！"
+    ]
+   },
+   "tag_basis": {
+    "first_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 33,
+      "弹反爱好者": 2,
+      "帝国之壁": 19,
+      "摘球手": 12
+     },
+     "total": 68,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20270101_012822"
+     ],
+     "excluded_untrusted_matches": [
+      "20261230_212731"
+     ],
+     "tie_break": null
+    },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 4,
+      "网底大师": 1
+     },
+     "total": 6,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 17,
+      "我在等球，你在等什么？": 22
+     },
+     "total": 39,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 19,
+      "后攻": 3,
+      "中场（仅计入样本量，不参与前/后比较）": 17
+     },
+     "total": 39,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 193,
+      "出其不意": 19
+     },
+     "total": 212,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "一只路过的三三": 2573.2507,
+      "华阳传说": 2805.772,
+      "Ruandeleev": 3200.7348,
+      "枫红": 3352.3818
+     },
+     "role_peer_mean": 2983.0348,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 33,
+      "弹反爱好者": 2,
+      "帝国之壁": 19,
+      "摘球手": 12
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 68,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 4,
+      "网底大师": 1
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 5,
+     "tie_break": null
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 17,
+      "我在等球，你在等什么？": 22
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261230_212731",
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 39,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 19,
+      "后攻": 3,
+      "中场（仅计入样本量，不参与前/后比较）": 17
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261230_212731",
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 39,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 193,
+      "出其不意": 19
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261230_212731",
+      "20270101_012822"
+     ],
+     "basis": "pooled_counts",
+     "total": 212,
+     "min_sample": 5
+    },
+    "speed": {
+     "tag": "谁开的炮？！",
+     "role_peer_mean": 2983.0348,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
+    }
+   },
+   "metrics": {
+    "matches_n": 2,
+    "role_primary": "SecondAtker",
+    "role_cn": "二传",
+    "role_mix": {
+     "SecondAtker": 39
+    },
+    "attacks": {
+     "CustomAngle": 39
+    },
+    "attacks_n": 39,
+    "attacks_known_n": 0,
+    "attack_unknown_n": 0,
+    "attack_origin": {
+     "front": 19,
+     "mid": 17,
+     "back": 3
+    },
+    "attack_origin_n": 39,
+    "attack_origin_share": {
+     "front": 0.4872,
+     "mid": 0.4359,
+     "back": 0.0769
+    },
+    "tempo": {
+     "fast": 17,
+     "slow": 22
+    },
+    "tempo_n": 39,
+    "tempo_share": {
+     "fast": 0.4359,
+     "slow": 0.5641
+    },
+    "second": {
+     "set": 193,
+     "second_atk": 19
+    },
+    "second_n": 212,
+    "second_share": {
+     "set": 0.9104,
+     "second_atk": 0.0896
+    },
+    "second_types": {
+     "Set": 193,
+     "CustomAngle": 19
+    },
+    "first_handling": {
+     "block": 19,
+     "defend": 33,
+     "active_air": 7,
+     "active_ground": 5,
+     "parry": 2,
+     "atk_first_slow": 2
+    },
+    "first_total": 68,
+    "first_handling_share": {
+     "block": 0.2794,
+     "defend": 0.4853,
+     "active_air": 0.1029,
+     "active_ground": 0.0735,
+     "parry": 0.0294,
+     "atk_first_slow": 0.0294
+    },
+    "shoot": 10,
+    "block": 17,
+    "ace": 13,
+    "points": 40,
+    "landing": {
+     "front": 1,
+     "mid": 4,
+     "back": 1
+    },
+    "landing_n": 6,
+    "landing_share": {
+     "front": 0.1667,
+     "mid": 0.6667,
+     "back": 0.1667
+    },
+    "block_touches": 50,
+    "speed": {
+     "n": 39,
+     "mean": 3200.7348,
+     "by_role": {
+      "SecondAtker": {
+       "n": 39,
+       "mean": 3200.7348
+      }
+     },
+     "primary_role_n": 39,
+     "primary_role_mean": 3200.7348
+    },
+    "speed_n": 39,
+    "speed_mean": 3200.7348
+   },
+   "per_match_tags": {
+    "20261230_212731": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20270101_012822": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    }
+   }
+  },
   "XLightGod": {
    "name": "XLightGod",
-   "matches_n": 6,
+   "matches_n": 12,
    "role_primary": "MainAtker",
    "role_cn": "主攻",
    "role_mix": {
     "SecondAtker": 141,
-    "MainAtker": 435,
-    "SubAtker": 175
+    "MainAtker": 506,
+    "SubAtker": 292
    },
    "aliases": [],
    "source_names": [
     "XLightGod"
    ],
-   "trusted_matches_n": 6,
+   "trusted_matches_n": 12,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
@@ -1373,198 +3504,361 @@
      "谁开的炮？！"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 6,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 190,
+      "弹反爱好者": 186,
+      "帝国之壁": 354,
+      "摘球手": 234
+     },
+     "total": 1114,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261216_221643",
       "20261219_171149",
+      "20261219_225323",
       "20261220_171419",
+      "20261221_121636",
+      "20261221_175035",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261229_231646",
+      "20261229_232651"
      ],
-     "counts": {
-      "帝国之壁": 2,
-      "摘球手": 1,
-      "弹反爱好者": 1,
-      "好一！": 2
-     },
-     "tie_break": "pooled:帝国之壁"
-    },
-    "attack_type": {
-     "eligible_n": 6,
-     "eligible_matches": [
-      "20261216_221643",
-      "20261219_171149",
-      "20261220_171419",
-      "20261222_234118",
-      "20261223_004535",
-      "20261223_012308"
-     ],
-     "counts": {
-      "平扣爱好者": 6
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 319,
+      "Normal": 596
+     },
+     "total": 915,
+     "kill_share": 0.3486,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
     "landing": {
-     "eligible_n": 4,
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 84,
+      "中场爆破": 30,
+      "网底大师": 13
+     },
+     "total": 127,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 632,
+      "我在等球，你在等什么？": 287
+     },
+     "total": 919,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 203,
+      "后攻": 190,
+      "中场（仅计入样本量，不参与前/后比较）": 526
+     },
+     "total": 919,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 200,
+      "出其不意": 288
+     },
+     "total": 488,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "XLightGod": 3296.3604,
+      "青青&子衿": 3644.8912,
+      "ayfy": 2805.983
+     },
+     "role_peer_mean": 3249.0782,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 190,
+      "弹反爱好者": 186,
+      "帝国之壁": 354,
+      "摘球手": 234
+     },
+     "eligible_n": 11,
      "eligible_matches": [
       "20261216_221643",
+      "20261219_171149",
+      "20261219_225323",
       "20261220_171419",
+      "20261221_121636",
+      "20261221_175035",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_004535",
+      "20261223_012308",
+      "20261229_232651"
+     ],
+     "basis": "pooled_counts",
+     "total": 1114,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 319,
+      "Normal": 596
+     },
+     "eligible_n": 11,
+     "eligible_matches": [
+      "20261216_221643",
+      "20261219_171149",
+      "20261219_225323",
+      "20261220_171419",
+      "20261221_121636",
+      "20261221_175035",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_004535",
+      "20261223_012308",
+      "20261229_232651"
+     ],
+     "basis": "pooled_counts",
+     "total": 915,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 84,
+      "中场爆破": 30,
+      "网底大师": 13
+     },
+     "eligible_n": 7,
+     "eligible_matches": [
+      "20261216_221643",
+      "20261219_225323",
+      "20261220_171419",
+      "20261221_121636",
+      "20261222_232836",
       "20261223_004535",
       "20261223_012308"
      ],
-     "counts": {
-      "后场神偷": 4
-     },
+     "basis": "pooled_counts",
+     "total": 127,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 6,
+     "counts": {
+      "快攻手": 632,
+      "我在等球，你在等什么？": 287
+     },
+     "eligible_n": 11,
      "eligible_matches": [
       "20261216_221643",
       "20261219_171149",
+      "20261219_225323",
       "20261220_171419",
+      "20261221_121636",
+      "20261221_175035",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261229_232651"
      ],
-     "counts": {
-      "我在等球，你在等什么？": 2,
-      "快攻手": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 919,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 6,
+     "counts": {
+      "前场轰炸手": 203,
+      "后攻": 190,
+      "中场（仅计入样本量，不参与前/后比较）": 526
+     },
+     "eligible_n": 11,
      "eligible_matches": [
       "20261216_221643",
       "20261219_171149",
+      "20261219_225323",
       "20261220_171419",
+      "20261221_121636",
+      "20261221_175035",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261229_232651"
      ],
-     "counts": {
-      "前场轰炸手": 4,
-      "后攻": 2
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 919,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 6,
+     "counts": {
+      "团队的大脑": 200,
+      "出其不意": 288
+     },
+     "eligible_n": 11,
      "eligible_matches": [
       "20261216_221643",
       "20261219_171149",
+      "20261219_225323",
       "20261220_171419",
+      "20261221_121636",
+      "20261221_175035",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261229_232651"
      ],
-     "counts": {
-      "团队的大脑": 2,
-      "出其不意": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 488,
+     "min_sample": 5
     },
     "speed": {
      "tag": "谁开的炮？！",
-     "role_peer_mean": 3249.67,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 3249.0782,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 6,
+    "matches_n": 12,
     "role_primary": "MainAtker",
     "role_cn": "主攻",
     "role_mix": {
      "SecondAtker": 141,
-     "MainAtker": 435,
-     "SubAtker": 175
+     "MainAtker": 506,
+     "SubAtker": 292
     },
     "attacks": {
-     "Normal": 481,
-     "Kill": 250,
-     "HighPass": 16,
+     "Normal": 596,
+     "Kill": 319,
+     "HighPass": 20,
      "Unknown": 4
     },
-    "attacks_n": 751,
-    "attacks_known_n": 731,
+    "attacks_n": 939,
+    "attacks_known_n": 915,
     "attack_unknown_n": 4,
-    "attack_kill_share": 0.342,
-    "attack_normal_share": 0.658,
+    "attack_kill_share": 0.3486,
+    "attack_normal_share": 0.6514,
     "attack_origin": {
-     "front": 147,
-     "mid": 426,
-     "back": 162
+     "front": 203,
+     "mid": 526,
+     "back": 190
     },
-    "attack_origin_n": 735,
+    "attack_origin_n": 919,
     "attack_origin_share": {
-     "front": 0.2,
-     "mid": 0.5795918367346938,
-     "back": 0.22040816326530613
+     "front": 0.2209,
+     "mid": 0.5724,
+     "back": 0.2067
     },
     "tempo": {
-     "fast": 503,
-     "slow": 232
+     "fast": 632,
+     "slow": 287
     },
-    "tempo_n": 735,
+    "tempo_n": 919,
     "tempo_share": {
-     "fast": 0.6843537414965987,
-     "slow": 0.31564625850340133
+     "fast": 0.6877,
+     "slow": 0.3123
     },
     "second": {
-     "set": 193,
-     "second_atk": 218
+     "set": 200,
+     "second_atk": 288
     },
-    "second_n": 411,
+    "second_n": 488,
     "second_share": {
-     "set": 0.46958637469586373,
-     "second_atk": 0.5304136253041363
+     "set": 0.4098,
+     "second_atk": 0.5902
     },
     "second_types": {
-     "Set": 193,
-     "Kill": 67,
-     "Normal": 144,
-     "HighPass": 6,
+     "Set": 200,
+     "Kill": 91,
+     "Normal": 189,
+     "HighPass": 7,
      "Unknown": 1
     },
     "first_handling": {
-     "block": 285,
-     "active_air": 130,
-     "active_ground": 73,
-     "atk_first_slow": 115,
-     "defend": 151,
-     "body": 11,
-     "parry": 162
+     "block": 354,
+     "active_air": 142,
+     "active_ground": 92,
+     "atk_first_slow": 137,
+     "defend": 190,
+     "body": 13,
+     "parry": 186
     },
-    "first_total": 927,
+    "first_total": 1114,
     "first_handling_share": {
-     "block": 0.3074433656957929,
-     "active_air": 0.14023732470334413,
-     "active_ground": 0.07874865156418555,
-     "atk_first_slow": 0.12405609492988134,
-     "defend": 0.162891046386192,
-     "body": 0.011866235167206042,
-     "parry": 0.17475728155339806
+     "block": 0.3178,
+     "active_air": 0.1275,
+     "active_ground": 0.0826,
+     "atk_first_slow": 0.123,
+     "defend": 0.1706,
+     "body": 0.0117,
+     "parry": 0.167
     },
-    "shoot": 126,
-    "block": 60,
-    "ace": 14,
-    "points": 200,
+    "shoot": 167,
+    "block": 80,
+    "ace": 16,
+    "points": 263,
     "landing": {
-     "front": 6,
-     "mid": 20,
-     "back": 66
+     "front": 13,
+     "mid": 30,
+     "back": 84
     },
-    "landing_n": 92,
+    "landing_n": 127,
     "landing_share": {
-     "front": 0.06521739130434782,
-     "mid": 0.21739130434782608,
-     "back": 0.717391304347826
+     "front": 0.1024,
+     "mid": 0.2362,
+     "back": 0.6614
     },
-    "block_touches": 285
+    "block_touches": 354,
+    "speed": {
+     "n": 919,
+     "mean": 3803.7566,
+     "by_role": {
+      "SecondAtker": {
+       "n": 136,
+       "mean": 2976.5501
+      },
+      "MainAtker": {
+       "n": 498,
+       "mean": 3296.3604
+      },
+      "SubAtker": {
+       "n": 285,
+       "mean": 5085.1019
+      }
+     },
+     "primary_role_n": 498,
+     "primary_role_mean": 3296.3604
+    },
+    "speed_n": 919,
+    "speed_mean": 3803.7566
    },
    "per_match_tags": {
     "20261216_221643": {
@@ -1609,6 +3903,27 @@
       "谁开的炮？！"
      ]
     },
+    "20261219_225323": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "后攻"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
+    },
     "20261220_171419": {
      "first_touch": [
       "弹反爱好者"
@@ -1629,6 +3944,73 @@
       "出其不意"
      ],
      "speed": []
+    },
+    "20261221_121636": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261221_175035": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261222_232836": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
     },
     "20261222_234118": {
      "first_touch": [
@@ -1694,16 +4076,46 @@
      "speed": [
       "谁开的炮？！"
      ]
+    },
+    "20261229_231646": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20261229_232651": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "钉地板爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "后攻"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
     }
    }
   },
   "ayfy": {
    "name": "ayfy",
-   "matches_n": 2,
+   "matches_n": 3,
    "role_primary": "MainAtker",
    "role_cn": "主攻",
    "role_mix": {
-    "SecondAtker": 15,
+    "SecondAtker": 28,
     "MainAtker": 93,
     "SubAtker": 9
    },
@@ -1711,11 +4123,11 @@
    "source_names": [
     "ayfy"
    ],
-   "trusted_matches_n": 2,
+   "trusted_matches_n": 3,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
-     "帝国之壁"
+     "摘球手"
     ],
     "attack_type": [],
     "landing": [
@@ -1734,150 +4146,261 @@
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261219_165427",
-      "20261219_171149"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "帝国之壁": 1,
-      "好一！": 1
+      "好一！": 21,
+      "弹反爱好者": 2,
+      "帝国之壁": 29,
+      "摘球手": 41
      },
-     "tie_break": "order:帝国之壁"
+     "total": 117,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323"
+     ],
+     "excluded_untrusted_matches": [],
+     "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 0,
-     "eligible_matches": [],
-     "counts": {},
-     "tie_break": null
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261219_165427",
-      "20261219_171149"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "中场爆破": 1,
-      "后场神偷": 1
+      "后场神偷": 7,
+      "中场爆破": 7,
+      "网底大师": 3
      },
-     "tie_break": "pooled:后场神偷"
+     "total": 17,
+     "min_sample": 5,
+     "tie_break": "order:后场神偷",
+     "tie_order": "后场>中场>网底"
     },
     "tempo": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261219_165427",
-      "20261219_171149"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "我在等球，你在等什么？": 1,
-      "快攻手": 1
+      "快攻手": 59,
+      "我在等球，你在等什么？": 71
      },
-     "tie_break": "pooled:我在等球，你在等什么？"
+     "total": 130,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
     },
     "hit_position": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261219_165427",
-      "20261219_171149"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "前场轰炸手": 2
+      "前场轰炸手": 44,
+      "后攻": 23,
+      "中场（仅计入样本量，不参与前/后比较）": 63
      },
-     "tie_break": null
+     "total": 130,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
     },
     "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 18,
+      "出其不意": 71
+     },
+     "total": 89,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "XLightGod": 3296.3604,
+      "青青&子衿": 3644.8912,
+      "ayfy": 2805.983
+     },
+     "role_peer_mean": 3249.0782,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 21,
+      "弹反爱好者": 2,
+      "帝国之壁": 29,
+      "摘球手": 41
+     },
+     "eligible_n": 3,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 117,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 7,
+      "中场爆破": 7,
+      "网底大师": 3
+     },
      "eligible_n": 2,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149"
      ],
+     "basis": "pooled_counts",
+     "total": 17,
+     "min_sample": 5,
+     "tie_break": "order:后场神偷"
+    },
+    "tempo": {
      "counts": {
-      "出其不意": 2
+      "快攻手": 59,
+      "我在等球，你在等什么？": 71
      },
-     "tie_break": null
+     "eligible_n": 3,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 130,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 44,
+      "后攻": 23,
+      "中场（仅计入样本量，不参与前/后比较）": 63
+     },
+     "eligible_n": 3,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 130,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 18,
+      "出其不意": 71
+     },
+     "eligible_n": 3,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 89,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 3249.67,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 3249.0782,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 2,
+    "matches_n": 3,
     "role_primary": "MainAtker",
     "role_cn": "主攻",
     "role_mix": {
-     "SecondAtker": 15,
+     "SecondAtker": 28,
      "MainAtker": 93,
      "SubAtker": 9
     },
     "attacks": {
-     "CustomAngle": 117
+     "CustomAngle": 130
     },
-    "attacks_n": 117,
+    "attacks_n": 130,
     "attacks_known_n": 0,
     "attack_unknown_n": 0,
-    "attack_kill_share": null,
-    "attack_normal_share": null,
     "attack_origin": {
-     "front": 37,
-     "mid": 60,
-     "back": 20
+     "front": 44,
+     "mid": 63,
+     "back": 23
     },
-    "attack_origin_n": 117,
+    "attack_origin_n": 130,
     "attack_origin_share": {
-     "front": 0.3162393162393162,
-     "mid": 0.5128205128205128,
-     "back": 0.17094017094017094
+     "front": 0.3385,
+     "mid": 0.4846,
+     "back": 0.1769
     },
     "tempo": {
-     "fast": 54,
-     "slow": 63
+     "fast": 59,
+     "slow": 71
     },
-    "tempo_n": 117,
+    "tempo_n": 130,
     "tempo_share": {
-     "fast": 0.46153846153846156,
-     "slow": 0.5384615384615384
+     "fast": 0.4538,
+     "slow": 0.5462
     },
     "second": {
-     "set": 14,
-     "second_atk": 60
+     "set": 18,
+     "second_atk": 71
     },
-    "second_n": 74,
+    "second_n": 89,
     "second_share": {
-     "set": 0.1891891891891892,
-     "second_atk": 0.8108108108108109
+     "set": 0.2022,
+     "second_atk": 0.7978
     },
     "second_types": {
-     "CustomAngle": 60,
-     "Set": 14
+     "CustomAngle": 71,
+     "Set": 18
     },
     "first_handling": {
      "parry": 2,
-     "block": 18,
-     "active_air": 12,
-     "atk_first_slow": 21,
-     "active_ground": 10,
-     "defend": 19,
+     "block": 29,
+     "active_air": 25,
+     "atk_first_slow": 22,
+     "active_ground": 16,
+     "defend": 21,
      "body": 2
     },
-    "first_total": 84,
+    "first_total": 117,
     "first_handling_share": {
-     "parry": 0.023809523809523808,
-     "block": 0.21428571428571427,
-     "active_air": 0.14285714285714285,
-     "atk_first_slow": 0.25,
-     "active_ground": 0.11904761904761904,
-     "defend": 0.2261904761904762,
-     "body": 0.023809523809523808
+     "parry": 0.0171,
+     "block": 0.2479,
+     "active_air": 0.2137,
+     "atk_first_slow": 0.188,
+     "active_ground": 0.1368,
+     "defend": 0.1795,
+     "body": 0.0171
     },
     "shoot": 27,
-    "block": 3,
+    "block": 5,
     "ace": 10,
-    "points": 40,
+    "points": 42,
     "landing": {
      "front": 3,
      "mid": 7,
@@ -1885,11 +4408,33 @@
     },
     "landing_n": 17,
     "landing_share": {
-     "front": 0.17647058823529413,
-     "mid": 0.4117647058823529,
-     "back": 0.4117647058823529
+     "front": 0.1765,
+     "mid": 0.4118,
+     "back": 0.4118
     },
-    "block_touches": 18
+    "block_touches": 29,
+    "speed": {
+     "n": 130,
+     "mean": 2810.7602,
+     "by_role": {
+      "SecondAtker": {
+       "n": 28,
+       "mean": 2540.525
+      },
+      "MainAtker": {
+       "n": 93,
+       "mean": 2805.983
+      },
+      "SubAtker": {
+       "n": 9,
+       "mean": 3700.8562
+      }
+     },
+     "primary_role_n": 93,
+     "primary_role_mean": 2805.983
+    },
+    "speed_n": 130,
+    "speed_mean": 2810.7602
    },
    "per_match_tags": {
     "20261219_165427": {
@@ -1931,31 +4476,50 @@
      "speed": [
       "清风拂山岗"
      ]
+    },
+    "20261219_225323": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
     }
    }
   },
   "lele": {
    "name": "lele",
-   "matches_n": 1,
+   "matches_n": 2,
    "role_primary": "SubAtker",
    "role_cn": "副攻",
    "role_mix": {
-    "SubAtker": 58
+    "SubAtker": 80
    },
    "aliases": [],
    "source_names": [
     "lele"
    ],
    "trusted_matches_n": 1,
-   "untrusted_matches_n": 0,
+   "untrusted_matches_n": 1,
    "tags": {
     "first_touch": [
      "好一！"
     ],
     "attack_type": [],
-    "landing": [],
+    "landing": [
+     "后场神偷"
+    ],
     "tempo": [
-     "快攻手"
+     "我在等球，你在等什么？"
     ],
     "hit_position": [
      "前场轰炸手"
@@ -1967,112 +4531,238 @@
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 1,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 66,
+      "弹反爱好者": 0,
+      "帝国之壁": 25,
+      "摘球手": 1
+     },
+     "total": 98,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261223_004535"
      ],
-     "counts": {
-      "好一！": 1
-     },
+     "excluded_untrusted_matches": [
+      "20261222_005907"
+     ],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 0,
-     "eligible_matches": [],
-     "counts": {},
-     "tie_break": null
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
-     "eligible_n": 0,
-     "eligible_matches": [],
-     "counts": {},
-     "tie_break": null
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 3,
+      "中场爆破": 3,
+      "网底大师": 2
+     },
+     "total": 8,
+     "min_sample": 5,
+     "tie_break": "order:后场神偷",
+     "tie_order": "后场>中场>网底"
     },
     "tempo": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261223_004535"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "快攻手": 1
+      "快攻手": 39,
+      "我在等球，你在等什么？": 41
      },
-     "tie_break": null
+     "total": 80,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
     },
     "hit_position": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261223_004535"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "前场轰炸手": 1
+      "前场轰炸手": 30,
+      "后攻": 5,
+      "中场（仅计入样本量，不参与前/后比较）": 45
      },
-     "tie_break": null
+     "total": 80,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
     },
     "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 16,
+      "出其不意": 30
+     },
+     "total": 46,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 66,
+      "弹反爱好者": 0,
+      "帝国之壁": 25,
+      "摘球手": 1
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261223_004535"
      ],
-     "counts": {
-      "出其不意": 1
-     },
+     "basis": "pooled_counts",
+     "total": 98,
+     "min_sample": 8,
      "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 3,
+      "中场爆破": 3,
+      "网底大师": 2
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261222_005907"
+     ],
+     "basis": "pooled_counts",
+     "total": 8,
+     "min_sample": 5,
+     "tie_break": "order:后场神偷"
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 39,
+      "我在等球，你在等什么？": 41
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261222_005907",
+      "20261223_004535"
+     ],
+     "basis": "pooled_counts",
+     "total": 80,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 30,
+      "后攻": 5,
+      "中场（仅计入样本量，不参与前/后比较）": 45
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261222_005907",
+      "20261223_004535"
+     ],
+     "basis": "pooled_counts",
+     "total": 80,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 16,
+      "出其不意": 30
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20261222_005907",
+      "20261223_004535"
+     ],
+     "basis": "pooled_counts",
+     "total": 46,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 1,
+    "matches_n": 2,
     "role_primary": "SubAtker",
     "role_cn": "副攻",
     "role_mix": {
-     "SubAtker": 58
+     "SubAtker": 80
     },
     "attacks": {
-     "CustomAngle": 58
+     "CustomAngle": 80
     },
-    "attacks_n": 58,
+    "attacks_n": 80,
     "attacks_known_n": 0,
     "attack_unknown_n": 0,
-    "attack_kill_share": null,
-    "attack_normal_share": null,
     "attack_origin": {
-     "front": 20,
-     "mid": 35,
-     "back": 3
+     "front": 30,
+     "mid": 45,
+     "back": 5
     },
-    "attack_origin_n": 58,
+    "attack_origin_n": 80,
     "attack_origin_share": {
-     "front": 0.3448275862068966,
-     "mid": 0.603448275862069,
-     "back": 0.05172413793103448
+     "front": 0.375,
+     "mid": 0.5625,
+     "back": 0.0625
     },
     "tempo": {
-     "fast": 29,
-     "slow": 29
+     "fast": 39,
+     "slow": 41
     },
-    "tempo_n": 58,
+    "tempo_n": 80,
     "tempo_share": {
-     "fast": 0.5,
-     "slow": 0.5
+     "fast": 0.4875,
+     "slow": 0.5125
     },
     "second": {
-     "set": 13,
-     "second_atk": 27
+     "set": 16,
+     "second_atk": 30
     },
-    "second_n": 40,
+    "second_n": 46,
     "second_share": {
-     "set": 0.325,
-     "second_atk": 0.675
+     "set": 0.3478,
+     "second_atk": 0.6522
     },
     "second_types": {
-     "Set": 13,
-     "CustomAngle": 27
+     "Set": 16,
+     "CustomAngle": 30
     },
     "first_handling": {
      "defend": 66,
@@ -2082,29 +4772,62 @@
     },
     "first_total": 98,
     "first_handling_share": {
-     "defend": 0.673469387755102,
-     "block": 0.25510204081632654,
-     "atk_first_slow": 0.061224489795918366,
-     "active_ground": 0.01020408163265306
+     "defend": 0.6735,
+     "block": 0.2551,
+     "atk_first_slow": 0.0612,
+     "active_ground": 0.0102
     },
-    "shoot": 5,
-    "block": 4,
+    "shoot": 12,
+    "block": 5,
     "ace": 0,
-    "points": 9,
+    "points": 17,
     "landing": {
-     "front": 1,
-     "mid": 1,
-     "back": 0
+     "front": 2,
+     "mid": 3,
+     "back": 3
     },
-    "landing_n": 2,
+    "landing_n": 8,
     "landing_share": {
-     "front": 0.5,
-     "mid": 0.5,
-     "back": 0.0
+     "front": 0.25,
+     "mid": 0.375,
+     "back": 0.375
     },
-    "block_touches": 25
+    "block_touches": 38,
+    "speed": {
+     "n": 80,
+     "mean": 4641.5128,
+     "by_role": {
+      "SubAtker": {
+       "n": 80,
+       "mean": 4641.5128
+      }
+     },
+     "primary_role_n": 80,
+     "primary_role_mean": 4641.5128
+    },
+    "speed_n": 80,
+    "speed_mean": 4641.5128
    },
    "per_match_tags": {
+    "20261222_005907": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
     "20261223_004535": {
      "first_touch": [
       "好一！"
@@ -2124,21 +4847,768 @@
     }
    }
   },
+  "sheldon_200": {
+   "name": "sheldon_200",
+   "matches_n": 1,
+   "role_primary": "SubAtker",
+   "role_cn": "副攻",
+   "role_mix": {
+    "SubAtker": 18
+   },
+   "aliases": [],
+   "source_names": [
+    "sheldon_200"
+   ],
+   "trusted_matches_n": 1,
+   "untrusted_matches_n": 0,
+   "tags": {
+    "first_touch": [
+     "好一！"
+    ],
+    "attack_type": [],
+    "landing": [],
+    "tempo": [
+     "我在等球，你在等什么？"
+    ],
+    "hit_position": [
+     "前场轰炸手"
+    ],
+    "second_touch": [
+     "出其不意"
+    ],
+    "speed": [
+     "谁开的炮？！"
+    ]
+   },
+   "tag_basis": {
+    "first_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 6,
+      "弹反爱好者": 0,
+      "帝国之壁": 6,
+      "摘球手": 1
+     },
+     "total": 14,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261219_225323"
+     ],
+     "excluded_untrusted_matches": [],
+     "tie_break": "order:好一！"
+    },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 0,
+      "网底大师": 1
+     },
+     "total": 2,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 6,
+      "我在等球，你在等什么？": 12
+     },
+     "total": 18,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 7,
+      "后攻": 2,
+      "中场（仅计入样本量，不参与前/后比较）": 9
+     },
+     "total": 18,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 3,
+      "出其不意": 12
+     },
+     "total": 15,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 6,
+      "弹反爱好者": 0,
+      "帝国之壁": 6,
+      "摘球手": 1
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 14,
+     "min_sample": 8,
+     "tie_break": "order:好一！"
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 0,
+      "网底大师": 1
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 2,
+     "min_sample": 5,
+     "tie_break": null
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 6,
+      "我在等球，你在等什么？": 12
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 18,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 7,
+      "后攻": 2,
+      "中场（仅计入样本量，不参与前/后比较）": 9
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 18,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 3,
+      "出其不意": 12
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 15,
+     "min_sample": 5
+    },
+    "speed": {
+     "tag": "谁开的炮？！",
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
+    }
+   },
+   "metrics": {
+    "matches_n": 1,
+    "role_primary": "SubAtker",
+    "role_cn": "副攻",
+    "role_mix": {
+     "SubAtker": 18
+    },
+    "attacks": {
+     "CustomAngle": 18
+    },
+    "attacks_n": 18,
+    "attacks_known_n": 0,
+    "attack_unknown_n": 0,
+    "attack_origin": {
+     "front": 7,
+     "mid": 9,
+     "back": 2
+    },
+    "attack_origin_n": 18,
+    "attack_origin_share": {
+     "front": 0.3889,
+     "mid": 0.5,
+     "back": 0.1111
+    },
+    "tempo": {
+     "fast": 6,
+     "slow": 12
+    },
+    "tempo_n": 18,
+    "tempo_share": {
+     "fast": 0.3333,
+     "slow": 0.6667
+    },
+    "second": {
+     "set": 3,
+     "second_atk": 12
+    },
+    "second_n": 15,
+    "second_share": {
+     "set": 0.2,
+     "second_atk": 0.8
+    },
+    "second_types": {
+     "Set": 3,
+     "CustomAngle": 12
+    },
+    "first_handling": {
+     "block": 6,
+     "defend": 6,
+     "atk_first_slow": 1,
+     "active_ground": 1
+    },
+    "first_total": 14,
+    "first_handling_share": {
+     "block": 0.4286,
+     "defend": 0.4286,
+     "atk_first_slow": 0.0714,
+     "active_ground": 0.0714
+    },
+    "shoot": 5,
+    "block": 1,
+    "ace": 0,
+    "points": 6,
+    "landing": {
+     "front": 1,
+     "mid": 0,
+     "back": 1
+    },
+    "landing_n": 2,
+    "landing_share": {
+     "front": 0.5,
+     "mid": 0.0,
+     "back": 0.5
+    },
+    "block_touches": 6,
+    "speed": {
+     "n": 18,
+     "mean": 5271.3022,
+     "by_role": {
+      "SubAtker": {
+       "n": 18,
+       "mean": 5271.3022
+      }
+     },
+     "primary_role_n": 18,
+     "primary_role_mean": 5271.3022
+    },
+    "speed_n": 18,
+    "speed_mean": 5271.3022
+   },
+   "per_match_tags": {
+    "20261219_225323": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
+    }
+   }
+  },
+  "xinyi": {
+   "name": "xinyi",
+   "matches_n": 6,
+   "role_primary": "SubAtker",
+   "role_cn": "副攻",
+   "role_mix": {
+    "SubAtker": 482
+   },
+   "aliases": [],
+   "source_names": [
+    "xinyi"
+   ],
+   "trusted_matches_n": 1,
+   "untrusted_matches_n": 5,
+   "tags": {
+    "first_touch": [
+     "好一！"
+    ],
+    "attack_type": [],
+    "landing": [
+     "后场神偷"
+    ],
+    "tempo": [
+     "快攻手"
+    ],
+    "hit_position": [
+     "前场轰炸手"
+    ],
+    "second_touch": [
+     "出其不意"
+    ],
+    "speed": [
+     "谁开的炮？！"
+    ]
+   },
+   "tag_basis": {
+    "first_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 73,
+      "弹反爱好者": 25,
+      "帝国之壁": 31,
+      "摘球手": 0
+     },
+     "total": 148,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20270102_041614"
+     ],
+     "excluded_untrusted_matches": [
+      "20261228_235505",
+      "20261229_215935",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_035213"
+     ],
+     "tie_break": null
+    },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 22,
+      "中场爆破": 21,
+      "网底大师": 16
+     },
+     "total": 59,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 344,
+      "我在等球，你在等什么？": 138
+     },
+     "total": 482,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 181,
+      "后攻": 18,
+      "中场（仅计入样本量，不参与前/后比较）": 283
+     },
+     "total": 482,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 8,
+      "出其不意": 87
+     },
+     "total": 95,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 73,
+      "弹反爱好者": 25,
+      "帝国之壁": 31,
+      "摘球手": 0
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 148,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 22,
+      "中场爆破": 21,
+      "网底大师": 16
+     },
+     "eligible_n": 4,
+     "eligible_matches": [
+      "20261228_235505",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 59,
+     "min_sample": 5,
+     "tie_break": null
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 344,
+      "我在等球，你在等什么？": 138
+     },
+     "eligible_n": 4,
+     "eligible_matches": [
+      "20261228_235505",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 482,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 181,
+      "后攻": 18,
+      "中场（仅计入样本量，不参与前/后比较）": 283
+     },
+     "eligible_n": 4,
+     "eligible_matches": [
+      "20261228_235505",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 482,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 8,
+      "出其不意": 87
+     },
+     "eligible_n": 4,
+     "eligible_matches": [
+      "20261228_235505",
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_041614"
+     ],
+     "basis": "pooled_counts",
+     "total": 95,
+     "min_sample": 5
+    },
+    "speed": {
+     "tag": "谁开的炮？！",
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
+    }
+   },
+   "metrics": {
+    "matches_n": 6,
+    "role_primary": "SubAtker",
+    "role_cn": "副攻",
+    "role_mix": {
+     "SubAtker": 482
+    },
+    "attacks": {
+     "CustomAngle": 482
+    },
+    "attacks_n": 482,
+    "attacks_known_n": 0,
+    "attack_unknown_n": 0,
+    "attack_origin": {
+     "front": 181,
+     "mid": 283,
+     "back": 18
+    },
+    "attack_origin_n": 482,
+    "attack_origin_share": {
+     "front": 0.3755,
+     "mid": 0.5871,
+     "back": 0.0373
+    },
+    "tempo": {
+     "fast": 344,
+     "slow": 138
+    },
+    "tempo_n": 482,
+    "tempo_share": {
+     "fast": 0.7137,
+     "slow": 0.2863
+    },
+    "second": {
+     "set": 8,
+     "second_atk": 87
+    },
+    "second_n": 95,
+    "second_share": {
+     "set": 0.0842,
+     "second_atk": 0.9158
+    },
+    "second_types": {
+     "CustomAngle": 87,
+     "Set": 8
+    },
+    "first_handling": {
+     "defend": 73,
+     "parry": 25,
+     "block": 31,
+     "body": 8,
+     "atk_first_slow": 11
+    },
+    "first_total": 148,
+    "first_handling_share": {
+     "defend": 0.4932,
+     "parry": 0.1689,
+     "block": 0.2095,
+     "body": 0.0541,
+     "atk_first_slow": 0.0743
+    },
+    "shoot": 74,
+    "block": 30,
+    "ace": 5,
+    "points": 109,
+    "landing": {
+     "front": 16,
+     "mid": 21,
+     "back": 22
+    },
+    "landing_n": 59,
+    "landing_share": {
+     "front": 0.2712,
+     "mid": 0.3559,
+     "back": 0.3729
+    },
+    "block_touches": 96,
+    "speed": {
+     "n": 482,
+     "mean": 5033.2212,
+     "by_role": {
+      "SubAtker": {
+       "n": 482,
+       "mean": 5033.2212
+      }
+     },
+     "primary_role_n": 482,
+     "primary_role_mean": 5033.2212
+    },
+    "speed_n": 482,
+    "speed_mean": 5033.2212
+   },
+   "per_match_tags": {
+    "20261228_235505": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [
+      "网底大师"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261229_215935": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20270102_030024": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
+    },
+    "20270102_034318": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20270102_035213": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20270102_041614": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    }
+   }
+  },
   "一只路过的三三": {
    "name": "一只路过的三三",
-   "matches_n": 6,
+   "matches_n": 9,
    "role_primary": "SecondAtker",
    "role_cn": "二传",
    "role_mix": {
-    "SubAtker": 6,
-    "SecondAtker": 80,
-    "MainAtker": 7
+    "SubAtker": 25,
+    "SecondAtker": 86,
+    "MainAtker": 9
    },
    "aliases": [],
    "source_names": [
     "一只路过的三三"
    ],
-   "trusted_matches_n": 6,
+   "trusted_matches_n": 9,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
@@ -2161,170 +5631,313 @@
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 4,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 57,
+      "弹反爱好者": 5,
+      "帝国之壁": 179,
+      "摘球手": 134
+     },
+     "total": 395,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261216_221643",
       "20261219_165427",
       "20261219_171149",
+      "20261219_225323",
       "20261222_000812",
-      "20261223_004535"
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_004535",
+      "20261229_232651"
      ],
-     "counts": {
-      "摘球手": 1,
-      "帝国之壁": 3
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 0,
-     "eligible_matches": [],
-     "counts": {},
-     "tie_break": null
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 7,
+      "中场爆破": 17,
+      "网底大师": 6
+     },
+     "total": 30,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 14,
+      "我在等球，你在等什么？": 106
+     },
+     "total": 120,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 61,
+      "后攻": 14,
+      "中场（仅计入样本量，不参与前/后比较）": 45
+     },
+     "total": 120,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 204,
+      "出其不意": 70
+     },
+     "total": 274,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "一只路过的三三": 2573.2507,
+      "华阳传说": 2805.772,
+      "Ruandeleev": 3200.7348,
+      "枫红": 3352.3818
+     },
+     "role_peer_mean": 2983.0348,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 57,
+      "弹反爱好者": 5,
+      "帝国之壁": 179,
+      "摘球手": 134
+     },
+     "eligible_n": 6,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323",
+      "20261222_000812",
+      "20261223_004535",
+      "20261229_232651"
+     ],
+     "basis": "pooled_counts",
+     "total": 395,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 7,
+      "中场爆破": 17,
+      "网底大师": 6
+     },
      "eligible_n": 3,
      "eligible_matches": [
       "20261219_165427",
       "20261222_000812",
       "20261223_004535"
      ],
-     "counts": {
-      "中场爆破": 2,
-      "后场神偷": 1
-     },
+     "basis": "pooled_counts",
+     "total": 30,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 4,
+     "counts": {
+      "快攻手": 14,
+      "我在等球，你在等什么？": 106
+     },
+     "eligible_n": 5,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149",
       "20261222_000812",
-      "20261223_004535"
+      "20261223_004535",
+      "20261229_232651"
      ],
-     "counts": {
-      "我在等球，你在等什么？": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 120,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 4,
+     "counts": {
+      "前场轰炸手": 61,
+      "后攻": 14,
+      "中场（仅计入样本量，不参与前/后比较）": 45
+     },
+     "eligible_n": 5,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149",
       "20261222_000812",
-      "20261223_004535"
+      "20261223_004535",
+      "20261229_232651"
      ],
-     "counts": {
-      "前场轰炸手": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 120,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 4,
+     "counts": {
+      "团队的大脑": 204,
+      "出其不意": 70
+     },
+     "eligible_n": 6,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149",
+      "20261219_225323",
       "20261222_000812",
-      "20261223_004535"
+      "20261223_004535",
+      "20261229_232651"
      ],
-     "counts": {
-      "团队的大脑": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 274,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 2626.53,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 2983.0348,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 6,
+    "matches_n": 9,
     "role_primary": "SecondAtker",
     "role_cn": "二传",
     "role_mix": {
-     "SubAtker": 6,
-     "SecondAtker": 80,
-     "MainAtker": 7
+     "SubAtker": 25,
+     "SecondAtker": 86,
+     "MainAtker": 9
     },
     "attacks": {
-     "CustomAngle": 93
+     "CustomAngle": 120
     },
-    "attacks_n": 93,
+    "attacks_n": 120,
     "attacks_known_n": 0,
     "attack_unknown_n": 0,
-    "attack_kill_share": null,
-    "attack_normal_share": null,
     "attack_origin": {
-     "front": 51,
-     "mid": 33,
-     "back": 9
+     "front": 61,
+     "mid": 45,
+     "back": 14
     },
-    "attack_origin_n": 93,
+    "attack_origin_n": 120,
     "attack_origin_share": {
-     "front": 0.5483870967741935,
-     "mid": 0.3548387096774194,
-     "back": 0.0967741935483871
+     "front": 0.5083,
+     "mid": 0.375,
+     "back": 0.1167
     },
     "tempo": {
-     "fast": 6,
-     "slow": 87
+     "fast": 14,
+     "slow": 106
     },
-    "tempo_n": 93,
+    "tempo_n": 120,
     "tempo_share": {
-     "fast": 0.06451612903225806,
-     "slow": 0.9354838709677419
+     "fast": 0.1167,
+     "slow": 0.8833
     },
     "second": {
-     "set": 180,
-     "second_atk": 63
+     "set": 204,
+     "second_atk": 70
     },
-    "second_n": 243,
+    "second_n": 274,
     "second_share": {
-     "set": 0.7407407407407407,
-     "second_atk": 0.25925925925925924
+     "set": 0.7445,
+     "second_atk": 0.2555
     },
     "second_types": {
-     "Set": 180,
-     "CustomAngle": 63
+     "Set": 204,
+     "CustomAngle": 70
     },
     "first_handling": {
-     "defend": 33,
-     "atk_first_slow": 14,
-     "active_air": 95,
-     "block": 161,
-     "active_ground": 13,
+     "defend": 57,
+     "atk_first_slow": 19,
+     "active_air": 119,
+     "block": 179,
+     "active_ground": 15,
      "body": 1,
-     "parry": 2
+     "parry": 5
     },
-    "first_total": 319,
+    "first_total": 395,
     "first_handling_share": {
-     "defend": 0.10344827586206896,
-     "atk_first_slow": 0.0438871473354232,
-     "active_air": 0.29780564263322884,
-     "block": 0.5047021943573667,
-     "active_ground": 0.04075235109717868,
-     "body": 0.003134796238244514,
-     "parry": 0.006269592476489028
+     "defend": 0.1443,
+     "atk_first_slow": 0.0481,
+     "active_air": 0.3013,
+     "block": 0.4532,
+     "active_ground": 0.038,
+     "body": 0.0025,
+     "parry": 0.0127
     },
-    "shoot": 36,
-    "block": 57,
-    "ace": 25,
-    "points": 118,
+    "shoot": 40,
+    "block": 64,
+    "ace": 27,
+    "points": 131,
     "landing": {
      "front": 6,
-     "mid": 16,
-     "back": 5
+     "mid": 17,
+     "back": 7
     },
-    "landing_n": 27,
+    "landing_n": 30,
     "landing_share": {
-     "front": 0.2222222222222222,
-     "mid": 0.5925925925925926,
-     "back": 0.18518518518518517
+     "front": 0.2,
+     "mid": 0.5667,
+     "back": 0.2333
     },
-    "block_touches": 161
+    "block_touches": 179,
+    "speed": {
+     "n": 120,
+     "mean": 3082.5985,
+     "by_role": {
+      "SubAtker": {
+       "n": 25,
+       "mean": 4849.3435
+      },
+      "SecondAtker": {
+       "n": 86,
+       "mean": 2573.2507
+      },
+      "MainAtker": {
+       "n": 9,
+       "mean": 3042.0747
+      }
+     },
+     "primary_role_n": 86,
+     "primary_role_mean": 2573.2507
+    },
+    "speed_n": 120,
+    "speed_mean": 3082.5985
    },
    "per_match_tags": {
     "20261216_221643": {
@@ -2374,6 +5987,19 @@
       "清风拂山岗"
      ]
     },
+    "20261219_225323": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
     "20261222_000812": {
      "first_touch": [
       "帝国之壁"
@@ -2394,6 +6020,15 @@
      "speed": [
       "谁开的炮？！"
      ]
+    },
+    "20261222_232836": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
     },
     "20261222_234118": {
      "first_touch": [],
@@ -2424,22 +6059,41 @@
      "speed": [
       "清风拂山岗"
      ]
+    },
+    "20261229_232651": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
     }
    }
   },
   "华阳传说": {
    "name": "华阳传说",
-   "matches_n": 4,
+   "matches_n": 6,
    "role_primary": "SecondAtker",
    "role_cn": "二传",
    "role_mix": {
-    "SecondAtker": 46
+    "SecondAtker": 51
    },
    "aliases": [],
    "source_names": [
     "华阳传说"
    ],
-   "trusted_matches_n": 4,
+   "trusted_matches_n": 6,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
@@ -2461,160 +6115,276 @@
      "团队的大脑"
     ],
     "speed": [
-     "谁开的炮？！"
+     "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 4,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 90,
+      "弹反爱好者": 1,
+      "帝国之壁": 3,
+      "摘球手": 107
+     },
+     "total": 210,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261222_000812",
+      "20261222_174944",
       "20261222_205057",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535"
      ],
-     "counts": {
-      "好一！": 1,
-      "摘球手": 3
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 33,
+      "Normal": 18
+     },
+     "total": 51,
+     "kill_share": 0.6471,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 7,
+      "网底大师": 0
+     },
+     "total": 8,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 6,
+      "我在等球，你在等什么？": 45
+     },
+     "total": 51,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 24,
+      "后攻": 3,
+      "中场（仅计入样本量，不参与前/后比较）": 24
+     },
+     "total": 51,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 303,
+      "出其不意": 39
+     },
+     "total": 342,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "一只路过的三三": 2573.2507,
+      "华阳传说": 2805.772,
+      "Ruandeleev": 3200.7348,
+      "枫红": 3352.3818
+     },
+     "role_peer_mean": 2983.0348,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 90,
+      "弹反爱好者": 1,
+      "帝国之壁": 3,
+      "摘球手": 107
+     },
+     "eligible_n": 6,
+     "eligible_matches": [
+      "20261222_000812",
+      "20261222_174944",
+      "20261222_205057",
+      "20261222_232836",
+      "20261222_234118",
+      "20261223_004535"
+     ],
+     "basis": "pooled_counts",
+     "total": 210,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 33,
+      "Normal": 18
+     },
      "eligible_n": 2,
      "eligible_matches": [
       "20261222_000812",
       "20261222_205057"
      ],
-     "counts": {
-      "平扣爱好者": 1,
-      "钉地板爱好者": 1
-     },
-     "tie_break": "pooled:钉地板爱好者"
+     "basis": "pooled_counts",
+     "total": 51,
+     "min_sample": 8
     },
     "landing": {
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 7,
+      "网底大师": 0
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261222_205057"
      ],
-     "counts": {
-      "中场爆破": 1
-     },
+     "basis": "pooled_counts",
+     "total": 8,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
+     "counts": {
+      "快攻手": 6,
+      "我在等球，你在等什么？": 45
+     },
      "eligible_n": 2,
      "eligible_matches": [
       "20261222_000812",
       "20261222_205057"
      ],
-     "counts": {
-      "我在等球，你在等什么？": 2
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 51,
+     "min_sample": 8
     },
     "hit_position": {
+     "counts": {
+      "前场轰炸手": 24,
+      "后攻": 3,
+      "中场（仅计入样本量，不参与前/后比较）": 24
+     },
      "eligible_n": 2,
      "eligible_matches": [
       "20261222_000812",
       "20261222_205057"
      ],
-     "counts": {
-      "前场轰炸手": 2
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 51,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 4,
+     "counts": {
+      "团队的大脑": 303,
+      "出其不意": 39
+     },
+     "eligible_n": 6,
      "eligible_matches": [
       "20261222_000812",
+      "20261222_174944",
       "20261222_205057",
+      "20261222_232836",
       "20261222_234118",
       "20261223_004535"
      ],
-     "counts": {
-      "团队的大脑": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 342,
+     "min_sample": 5
     },
     "speed": {
-     "tag": "谁开的炮？！",
-     "role_peer_mean": 2626.53,
-     "note": "按同角色合并均值比较（单选）"
+     "tag": "清风拂山岗",
+     "role_peer_mean": 2983.0348,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 4,
+    "matches_n": 6,
     "role_primary": "SecondAtker",
     "role_cn": "二传",
     "role_mix": {
-     "SecondAtker": 46
+     "SecondAtker": 51
     },
     "attacks": {
-     "Normal": 15,
-     "Kill": 31
+     "Normal": 18,
+     "Kill": 33
     },
-    "attacks_n": 46,
-    "attacks_known_n": 46,
+    "attacks_n": 51,
+    "attacks_known_n": 51,
     "attack_unknown_n": 0,
-    "attack_kill_share": 0.6739,
-    "attack_normal_share": 0.3261,
+    "attack_kill_share": 0.6471,
+    "attack_normal_share": 0.3529,
     "attack_origin": {
-     "front": 22,
-     "mid": 21,
+     "front": 24,
+     "mid": 24,
      "back": 3
     },
-    "attack_origin_n": 46,
+    "attack_origin_n": 51,
     "attack_origin_share": {
-     "front": 0.4782608695652174,
-     "mid": 0.45652173913043476,
-     "back": 0.06521739130434782
+     "front": 0.4706,
+     "mid": 0.4706,
+     "back": 0.0588
     },
     "tempo": {
      "fast": 6,
-     "slow": 40
+     "slow": 45
     },
-    "tempo_n": 46,
+    "tempo_n": 51,
     "tempo_share": {
-     "fast": 0.13043478260869565,
-     "slow": 0.8695652173913043
+     "fast": 0.1176,
+     "slow": 0.8824
     },
     "second": {
-     "set": 222,
-     "second_atk": 36
+     "set": 303,
+     "second_atk": 39
     },
-    "second_n": 258,
+    "second_n": 342,
     "second_share": {
-     "set": 0.8604651162790697,
-     "second_atk": 0.13953488372093023
+     "set": 0.886,
+     "second_atk": 0.114
     },
     "second_types": {
-     "Set": 222,
-     "Normal": 8,
-     "Kill": 28
+     "Set": 303,
+     "Normal": 10,
+     "Kill": 29
     },
     "first_handling": {
-     "active_ground": 53,
-     "active_air": 38,
-     "defend": 73,
+     "active_ground": 65,
+     "active_air": 42,
+     "defend": 90,
      "parry": 1,
      "atk_first_slow": 5,
      "body": 4,
-     "block": 2
+     "block": 3
     },
-    "first_total": 176,
+    "first_total": 210,
     "first_handling_share": {
-     "active_ground": 0.30113636363636365,
-     "active_air": 0.2159090909090909,
-     "defend": 0.4147727272727273,
-     "parry": 0.005681818181818182,
-     "atk_first_slow": 0.028409090909090908,
-     "body": 0.022727272727272728,
-     "block": 0.011363636363636364
+     "active_ground": 0.3095,
+     "active_air": 0.2,
+     "defend": 0.4286,
+     "parry": 0.0048,
+     "atk_first_slow": 0.0238,
+     "body": 0.019,
+     "block": 0.0143
     },
     "shoot": 15,
     "block": 2,
-    "ace": 9,
-    "points": 26,
+    "ace": 10,
+    "points": 27,
     "landing": {
      "front": 0,
      "mid": 7,
@@ -2626,7 +6396,21 @@
      "mid": 0.875,
      "back": 0.125
     },
-    "block_touches": 2
+    "block_touches": 3,
+    "speed": {
+     "n": 51,
+     "mean": 2805.772,
+     "by_role": {
+      "SecondAtker": {
+       "n": 51,
+       "mean": 2805.772
+      }
+     },
+     "primary_role_n": 51,
+     "primary_role_mean": 2805.772
+    },
+    "speed_n": 51,
+    "speed_mean": 2805.772
    },
    "per_match_tags": {
     "20261222_000812": {
@@ -2649,6 +6433,19 @@
      "speed": [
       "清风拂山岗"
      ]
+    },
+    "20261222_174944": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
     },
     "20261222_205057": {
      "first_touch": [
@@ -2673,6 +6470,19 @@
       "谁开的炮？！"
      ]
     },
+    "20261222_232836": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
     "20261222_234118": {
      "first_touch": [
       "摘球手"
@@ -2689,6 +6499,376 @@
     "20261223_004535": {
      "first_touch": [
       "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    }
+   }
+  },
+  "枫红": {
+   "name": "枫红",
+   "matches_n": 3,
+   "role_primary": "SecondAtker",
+   "role_cn": "二传",
+   "role_mix": {
+    "SecondAtker": 123
+   },
+   "aliases": [],
+   "source_names": [
+    "枫红"
+   ],
+   "trusted_matches_n": 3,
+   "untrusted_matches_n": 0,
+   "tags": {
+    "first_touch": [
+     "摘球手"
+    ],
+    "attack_type": [],
+    "landing": [
+     "中场爆破"
+    ],
+    "tempo": [
+     "我在等球，你在等什么？"
+    ],
+    "hit_position": [
+     "前场轰炸手"
+    ],
+    "second_touch": [
+     "团队的大脑"
+    ],
+    "speed": [
+     "谁开的炮？！"
+    ]
+   },
+   "tag_basis": {
+    "first_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 33,
+      "弹反爱好者": 8,
+      "帝国之壁": 102,
+      "摘球手": 113
+     },
+     "total": 297,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_035213"
+     ],
+     "excluded_untrusted_matches": [],
+     "tie_break": null
+    },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "total": 0,
+     "kill_share": null,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 8,
+      "中场爆破": 12,
+      "网底大师": 0
+     },
+     "total": 20,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 38,
+      "我在等球，你在等什么？": 85
+     },
+     "total": 123,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 55,
+      "后攻": 4,
+      "中场（仅计入样本量，不参与前/后比较）": 64
+     },
+     "total": 123,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 164,
+      "出其不意": 65
+     },
+     "total": 229,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "一只路过的三三": 2573.2507,
+      "华阳传说": 2805.772,
+      "Ruandeleev": 3200.7348,
+      "枫红": 3352.3818
+     },
+     "role_peer_mean": 2983.0348,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 33,
+      "弹反爱好者": 8,
+      "帝国之壁": 102,
+      "摘球手": 113
+     },
+     "eligible_n": 3,
+     "eligible_matches": [
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_035213"
+     ],
+     "basis": "pooled_counts",
+     "total": 297,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 0,
+      "Normal": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 0,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 8,
+      "中场爆破": 12,
+      "网底大师": 0
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20270102_030024",
+      "20270102_034318"
+     ],
+     "basis": "pooled_counts",
+     "total": 20,
+     "min_sample": 5,
+     "tie_break": null
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 38,
+      "我在等球，你在等什么？": 85
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20270102_030024",
+      "20270102_034318"
+     ],
+     "basis": "pooled_counts",
+     "total": 123,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 55,
+      "后攻": 4,
+      "中场（仅计入样本量，不参与前/后比较）": 64
+     },
+     "eligible_n": 2,
+     "eligible_matches": [
+      "20270102_030024",
+      "20270102_034318"
+     ],
+     "basis": "pooled_counts",
+     "total": 123,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 164,
+      "出其不意": 65
+     },
+     "eligible_n": 3,
+     "eligible_matches": [
+      "20270102_030024",
+      "20270102_034318",
+      "20270102_035213"
+     ],
+     "basis": "pooled_counts",
+     "total": 229,
+     "min_sample": 5
+    },
+    "speed": {
+     "tag": "谁开的炮？！",
+     "role_peer_mean": 2983.0348,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
+    }
+   },
+   "metrics": {
+    "matches_n": 3,
+    "role_primary": "SecondAtker",
+    "role_cn": "二传",
+    "role_mix": {
+     "SecondAtker": 123
+    },
+    "attacks": {
+     "CustomAngle": 123
+    },
+    "attacks_n": 123,
+    "attacks_known_n": 0,
+    "attack_unknown_n": 0,
+    "attack_origin": {
+     "front": 55,
+     "mid": 64,
+     "back": 4
+    },
+    "attack_origin_n": 123,
+    "attack_origin_share": {
+     "front": 0.4472,
+     "mid": 0.5203,
+     "back": 0.0325
+    },
+    "tempo": {
+     "fast": 38,
+     "slow": 85
+    },
+    "tempo_n": 123,
+    "tempo_share": {
+     "fast": 0.3089,
+     "slow": 0.6911
+    },
+    "second": {
+     "set": 164,
+     "second_atk": 65
+    },
+    "second_n": 229,
+    "second_share": {
+     "set": 0.7162,
+     "second_atk": 0.2838
+    },
+    "second_types": {
+     "Set": 164,
+     "CustomAngle": 65
+    },
+    "first_handling": {
+     "active_air": 59,
+     "atk_first_slow": 38,
+     "block": 102,
+     "active_ground": 54,
+     "parry": 8,
+     "defend": 33,
+     "body": 3
+    },
+    "first_total": 297,
+    "first_handling_share": {
+     "active_air": 0.1987,
+     "atk_first_slow": 0.1279,
+     "block": 0.3434,
+     "active_ground": 0.1818,
+     "parry": 0.0269,
+     "defend": 0.1111,
+     "body": 0.0101
+    },
+    "shoot": 29,
+    "block": 19,
+    "ace": 9,
+    "points": 57,
+    "landing": {
+     "front": 0,
+     "mid": 12,
+     "back": 8
+    },
+    "landing_n": 20,
+    "landing_share": {
+     "front": 0.0,
+     "mid": 0.6,
+     "back": 0.4
+    },
+    "block_touches": 102,
+    "speed": {
+     "n": 123,
+     "mean": 3352.3818,
+     "by_role": {
+      "SecondAtker": {
+       "n": 123,
+       "mean": 3352.3818
+      }
+     },
+     "primary_role_n": 123,
+     "primary_role_mean": 3352.3818
+    },
+    "speed_n": 123,
+    "speed_mean": 3352.3818
+   },
+   "per_match_tags": {
+    "20270102_030024": {
+     "first_touch": [
+      "摘球手"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20270102_034318": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "我在等球，你在等什么？"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    },
+    "20270102_035213": {
+     "first_touch": [
+      "帝国之壁"
      ],
      "attack_type": [],
      "landing": [],
@@ -2735,74 +6915,191 @@
      "出其不意"
     ],
     "speed": [
-     "谁开的炮？！"
+     "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 1,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 26,
+      "弹反爱好者": 8,
+      "帝国之壁": 17,
+      "摘球手": 1
+     },
+     "total": 62,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261222_144633"
      ],
-     "counts": {
-      "好一！": 1
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261222_144633"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "平扣爱好者": 1
+      "Kill": 20,
+      "Normal": 44
      },
-     "tie_break": null
+     "total": 64,
+     "kill_share": 0.3125,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 5,
+      "中场爆破": 1,
+      "网底大师": 0
+     },
+     "total": 6,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 46,
+      "我在等球，你在等什么？": 18
+     },
+     "total": 64,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 21,
+      "后攻": 7,
+      "中场（仅计入样本量，不参与前/后比较）": 36
+     },
+     "total": 64,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 1,
+      "出其不意": 28
+     },
+     "total": 29,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 26,
+      "弹反爱好者": 8,
+      "帝国之壁": 17,
+      "摘球手": 1
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261222_144633"
      ],
+     "basis": "pooled_counts",
+     "total": 62,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
      "counts": {
-      "后场神偷": 1
+      "Kill": 20,
+      "Normal": 44
      },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261222_144633"
+     ],
+     "basis": "pooled_counts",
+     "total": 64,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 5,
+      "中场爆破": 1,
+      "网底大师": 0
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261222_144633"
+     ],
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
+     "counts": {
+      "快攻手": 46,
+      "我在等球，你在等什么？": 18
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261222_144633"
      ],
-     "counts": {
-      "快攻手": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 64,
+     "min_sample": 8
     },
     "hit_position": {
+     "counts": {
+      "前场轰炸手": 21,
+      "后攻": 7,
+      "中场（仅计入样本量，不参与前/后比较）": 36
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261222_144633"
      ],
-     "counts": {
-      "前场轰炸手": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 64,
+     "min_sample": 8
     },
     "second_touch": {
+     "counts": {
+      "团队的大脑": 1,
+      "出其不意": 28
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261222_144633"
      ],
-     "counts": {
-      "出其不意": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 29,
+     "min_sample": 5
     },
     "speed": {
-     "tag": "谁开的炮？！",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "tag": "清风拂山岗",
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
@@ -2828,9 +7125,9 @@
     },
     "attack_origin_n": 64,
     "attack_origin_share": {
-     "front": 0.328125,
+     "front": 0.3281,
      "mid": 0.5625,
-     "back": 0.109375
+     "back": 0.1094
     },
     "tempo": {
      "fast": 46,
@@ -2838,8 +7135,8 @@
     },
     "tempo_n": 64,
     "tempo_share": {
-     "fast": 0.71875,
-     "slow": 0.28125
+     "fast": 0.7188,
+     "slow": 0.2812
     },
     "second": {
      "set": 1,
@@ -2847,8 +7144,8 @@
     },
     "second_n": 29,
     "second_share": {
-     "set": 0.034482758620689655,
-     "second_atk": 0.9655172413793104
+     "set": 0.0345,
+     "second_atk": 0.9655
     },
     "second_types": {
      "Normal": 20,
@@ -2865,12 +7162,12 @@
     },
     "first_total": 62,
     "first_handling_share": {
-     "defend": 0.41935483870967744,
-     "block": 0.27419354838709675,
-     "atk_first_slow": 0.14516129032258066,
-     "parry": 0.12903225806451613,
-     "active_ground": 0.016129032258064516,
-     "body": 0.016129032258064516
+     "defend": 0.4194,
+     "block": 0.2742,
+     "atk_first_slow": 0.1452,
+     "parry": 0.129,
+     "active_ground": 0.0161,
+     "body": 0.0161
     },
     "shoot": 8,
     "block": 6,
@@ -2884,10 +7181,24 @@
     "landing_n": 6,
     "landing_share": {
      "front": 0.0,
-     "mid": 0.16666666666666666,
-     "back": 0.8333333333333334
+     "mid": 0.1667,
+     "back": 0.8333
     },
-    "block_touches": 17
+    "block_touches": 17,
+    "speed": {
+     "n": 64,
+     "mean": 4951.5079,
+     "by_role": {
+      "SubAtker": {
+       "n": 64,
+       "mean": 4951.5079
+      }
+     },
+     "primary_role_n": 64,
+     "primary_role_mean": 4951.5079
+    },
+    "speed_n": 64,
+    "speed_mean": 4951.5079
    },
    "per_match_tags": {
     "20261222_144633": {
@@ -2917,18 +7228,18 @@
   },
   "逃亡": {
    "name": "逃亡",
-   "matches_n": 5,
+   "matches_n": 9,
    "role_primary": "SubAtker",
    "role_cn": "副攻",
    "role_mix": {
-    "SubAtker": 336
+    "SubAtker": 486
    },
    "aliases": [],
    "source_names": [
     "逃亡"
    ],
-   "trusted_matches_n": 3,
-   "untrusted_matches_n": 2,
+   "trusted_matches_n": 6,
+   "untrusted_matches_n": 3,
    "tags": {
     "first_touch": [
      "好一！"
@@ -2952,171 +7263,330 @@
      "谁开的炮？！"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261216_221643",
-      "20261220_193817"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "好一！": 2
+      "好一！": 123,
+      "弹反爱好者": 54,
+      "帝国之壁": 60,
+      "摘球手": 10
      },
+     "total": 272,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261216_221643",
+      "20261220_193817",
+      "20261221_175035",
+      "20261221_194903",
+      "20261222_174944",
+      "20261222_231424"
+     ],
+     "excluded_untrusted_matches": [
+      "20261220_131511",
+      "20261220_171419",
+      "20261229_231646"
+     ],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 4,
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 118,
+      "Normal": 368
+     },
+     "total": 486,
+     "kill_share": 0.2428,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 35,
+      "中场爆破": 11,
+      "网底大师": 10
+     },
+     "total": 56,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 389,
+      "我在等球，你在等什么？": 97
+     },
+     "total": 486,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 155,
+      "后攻": 58,
+      "中场（仅计入样本量，不参与前/后比较）": 273
+     },
+     "total": 486,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 30,
+      "出其不意": 132
+     },
+     "total": 162,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 123,
+      "弹反爱好者": 54,
+      "帝国之壁": 60,
+      "摘球手": 10
+     },
+     "eligible_n": 5,
+     "eligible_matches": [
+      "20261216_221643",
+      "20261220_193817",
+      "20261221_175035",
+      "20261221_194903",
+      "20261222_174944"
+     ],
+     "basis": "pooled_counts",
+     "total": 272,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 118,
+      "Normal": 368
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261216_221643",
       "20261220_131511",
       "20261220_171419",
-      "20261220_193817"
+      "20261220_193817",
+      "20261221_175035",
+      "20261221_194903",
+      "20261222_174944"
      ],
-     "counts": {
-      "平扣爱好者": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 486,
+     "min_sample": 8
     },
     "landing": {
-     "eligible_n": 3,
+     "counts": {
+      "后场神偷": 35,
+      "中场爆破": 11,
+      "网底大师": 10
+     },
+     "eligible_n": 5,
      "eligible_matches": [
       "20261220_131511",
       "20261220_171419",
-      "20261220_193817"
+      "20261220_193817",
+      "20261221_194903",
+      "20261222_174944"
      ],
-     "counts": {
-      "后场神偷": 3
-     },
+     "basis": "pooled_counts",
+     "total": 56,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 4,
+     "counts": {
+      "快攻手": 389,
+      "我在等球，你在等什么？": 97
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261216_221643",
       "20261220_131511",
       "20261220_171419",
-      "20261220_193817"
+      "20261220_193817",
+      "20261221_175035",
+      "20261221_194903",
+      "20261222_174944"
      ],
-     "counts": {
-      "快攻手": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 486,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 4,
+     "counts": {
+      "前场轰炸手": 155,
+      "后攻": 58,
+      "中场（仅计入样本量，不参与前/后比较）": 273
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261216_221643",
       "20261220_131511",
       "20261220_171419",
-      "20261220_193817"
+      "20261220_193817",
+      "20261221_175035",
+      "20261221_194903",
+      "20261222_174944"
      ],
-     "counts": {
-      "前场轰炸手": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 486,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 4,
+     "counts": {
+      "团队的大脑": 30,
+      "出其不意": 132
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261216_221643",
       "20261220_131511",
       "20261220_171419",
-      "20261220_193817"
+      "20261220_193817",
+      "20261221_175035",
+      "20261221_194903",
+      "20261222_174944"
      ],
-     "counts": {
-      "出其不意": 4
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 162,
+     "min_sample": 5
     },
     "speed": {
      "tag": "谁开的炮？！",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 5,
+    "matches_n": 9,
     "role_primary": "SubAtker",
     "role_cn": "副攻",
     "role_mix": {
-     "SubAtker": 336
+     "SubAtker": 486
     },
     "attacks": {
-     "Normal": 249,
-     "Kill": 87
+     "Normal": 368,
+     "Kill": 118
     },
-    "attacks_n": 336,
-    "attacks_known_n": 336,
+    "attacks_n": 486,
+    "attacks_known_n": 486,
     "attack_unknown_n": 0,
-    "attack_kill_share": 0.2589,
-    "attack_normal_share": 0.7411,
+    "attack_kill_share": 0.2428,
+    "attack_normal_share": 0.7572,
     "attack_origin": {
-     "front": 113,
-     "mid": 179,
-     "back": 44
+     "front": 155,
+     "mid": 273,
+     "back": 58
     },
-    "attack_origin_n": 336,
+    "attack_origin_n": 486,
     "attack_origin_share": {
-     "front": 0.33630952380952384,
-     "mid": 0.5327380952380952,
-     "back": 0.13095238095238096
+     "front": 0.3189,
+     "mid": 0.5617,
+     "back": 0.1193
     },
     "tempo": {
-     "fast": 265,
-     "slow": 71
+     "fast": 389,
+     "slow": 97
     },
-    "tempo_n": 336,
+    "tempo_n": 486,
     "tempo_share": {
-     "fast": 0.7886904761904762,
-     "slow": 0.2113095238095238
+     "fast": 0.8004,
+     "slow": 0.1996
     },
     "second": {
-     "set": 18,
-     "second_atk": 92
+     "set": 30,
+     "second_atk": 132
     },
-    "second_n": 110,
+    "second_n": 162,
     "second_share": {
-     "set": 0.16363636363636364,
-     "second_atk": 0.8363636363636363
+     "set": 0.1852,
+     "second_atk": 0.8148
     },
     "second_types": {
-     "Normal": 69,
-     "Set": 18,
-     "Kill": 23
+     "Normal": 99,
+     "Set": 30,
+     "Kill": 33
     },
     "first_handling": {
-     "defend": 51,
-     "atk_first_slow": 8,
-     "block": 18,
-     "parry": 23,
-     "body": 3,
-     "active_ground": 1
+     "defend": 123,
+     "atk_first_slow": 21,
+     "block": 60,
+     "parry": 54,
+     "body": 4,
+     "active_ground": 8,
+     "active_air": 2
     },
-    "first_total": 104,
+    "first_total": 272,
     "first_handling_share": {
-     "defend": 0.49038461538461536,
-     "atk_first_slow": 0.07692307692307693,
-     "block": 0.17307692307692307,
-     "parry": 0.22115384615384615,
-     "body": 0.028846153846153848,
-     "active_ground": 0.009615384615384616
+     "defend": 0.4522,
+     "atk_first_slow": 0.0772,
+     "block": 0.2206,
+     "parry": 0.1985,
+     "body": 0.0147,
+     "active_ground": 0.0294,
+     "active_air": 0.0074
     },
-    "shoot": 49,
-    "block": 9,
+    "shoot": 65,
+    "block": 18,
     "ace": 1,
-    "points": 59,
+    "points": 84,
     "landing": {
-     "front": 9,
-     "mid": 7,
-     "back": 27
+     "front": 10,
+     "mid": 11,
+     "back": 35
     },
-    "landing_n": 43,
+    "landing_n": 56,
     "landing_share": {
-     "front": 0.20930232558139536,
-     "mid": 0.16279069767441862,
-     "back": 0.627906976744186
+     "front": 0.1786,
+     "mid": 0.1964,
+     "back": 0.625
     },
-    "block_touches": 66
+    "block_touches": 108,
+    "speed": {
+     "n": 486,
+     "mean": 5063.5352,
+     "by_role": {
+      "SubAtker": {
+       "n": 486,
+       "mean": 5063.5352
+      }
+     },
+     "primary_role_n": 486,
+     "primary_role_mean": 5063.5352
+    },
+    "speed_n": 486,
+    "speed_mean": 5063.5352
    },
    "per_match_tags": {
     "20261216_221643": {
@@ -3205,7 +7675,83 @@
       "清风拂山岗"
      ]
     },
+    "20261221_175035": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261221_194903": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
+    "20261222_174944": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "清风拂山岗"
+     ]
+    },
     "20261222_231424": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20261229_231646": {
      "first_touch": [],
      "attack_type": [],
      "landing": [],
@@ -3216,14 +7762,319 @@
     }
    }
   },
+  "酥皮炒苏辟": {
+   "name": "酥皮炒苏辟",
+   "matches_n": 1,
+   "role_primary": "MainAtker",
+   "role_cn": "主攻",
+   "role_mix": {
+    "MainAtker": 6
+   },
+   "aliases": [],
+   "source_names": [
+    "酥皮炒苏辟"
+   ],
+   "trusted_matches_n": 1,
+   "untrusted_matches_n": 0,
+   "tags": {
+    "first_touch": [
+     "帝国之壁"
+    ],
+    "attack_type": [],
+    "landing": [],
+    "tempo": [],
+    "hit_position": [],
+    "second_touch": [
+     "团队的大脑"
+    ],
+    "speed": []
+   },
+   "tag_basis": {
+    "first_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 2,
+      "弹反爱好者": 1,
+      "帝国之壁": 5,
+      "摘球手": 2
+     },
+     "total": 12,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261219_225323"
+     ],
+     "excluded_untrusted_matches": [],
+     "tie_break": null
+    },
+    "attack_type": {
+     "basis": "pooled_counts",
+     "counts": {
+      "Kill": 5,
+      "Normal": 1
+     },
+     "total": 6,
+     "kill_share": 0.8333,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
+    },
+    "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 0,
+      "网底大师": 0
+     },
+     "total": 1,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 4,
+      "我在等球，你在等什么？": 2
+     },
+     "total": 6,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 0,
+      "后攻": 3,
+      "中场（仅计入样本量，不参与前/后比较）": 3
+     },
+     "total": 6,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 4,
+      "出其不意": 2
+     },
+     "total": 6,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "XLightGod": 3296.3604,
+      "青青&子衿": 3644.8912,
+      "ayfy": 2805.983
+     },
+     "role_peer_mean": 3249.0782,
+     "tag": null
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 2,
+      "弹反爱好者": 1,
+      "帝国之壁": 5,
+      "摘球手": 2
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 12,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 5,
+      "Normal": 1
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 1,
+      "中场爆破": 0,
+      "网底大师": 0
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 1,
+     "min_sample": 5,
+     "tie_break": null
+    },
+    "tempo": {
+     "counts": {
+      "快攻手": 4,
+      "我在等球，你在等什么？": 2
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 8
+    },
+    "hit_position": {
+     "counts": {
+      "前场轰炸手": 0,
+      "后攻": 3,
+      "中场（仅计入样本量，不参与前/后比较）": 3
+     },
+     "eligible_n": 0,
+     "eligible_matches": [],
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 8
+    },
+    "second_touch": {
+     "counts": {
+      "团队的大脑": 4,
+      "出其不意": 2
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261219_225323"
+     ],
+     "basis": "pooled_counts",
+     "total": 6,
+     "min_sample": 5
+    },
+    "speed": {
+     "tag": null,
+     "role_peer_mean": 3249.0782,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
+    }
+   },
+   "metrics": {
+    "matches_n": 1,
+    "role_primary": "MainAtker",
+    "role_cn": "主攻",
+    "role_mix": {
+     "MainAtker": 6
+    },
+    "attacks": {
+     "Normal": 1,
+     "Kill": 5
+    },
+    "attacks_n": 6,
+    "attacks_known_n": 6,
+    "attack_unknown_n": 0,
+    "attack_kill_share": 0.8333,
+    "attack_normal_share": 0.1667,
+    "attack_origin": {
+     "front": 0,
+     "mid": 3,
+     "back": 3
+    },
+    "attack_origin_n": 6,
+    "attack_origin_share": {
+     "front": 0.0,
+     "mid": 0.5,
+     "back": 0.5
+    },
+    "tempo": {
+     "fast": 4,
+     "slow": 2
+    },
+    "tempo_n": 6,
+    "tempo_share": {
+     "fast": 0.6667,
+     "slow": 0.3333
+    },
+    "second": {
+     "set": 4,
+     "second_atk": 2
+    },
+    "second_n": 6,
+    "second_share": {
+     "set": 0.6667,
+     "second_atk": 0.3333
+    },
+    "second_types": {
+     "Set": 4,
+     "Kill": 2
+    },
+    "first_handling": {
+     "defend": 2,
+     "active_air": 2,
+     "block": 5,
+     "parry": 1,
+     "atk_first_slow": 2
+    },
+    "first_total": 12,
+    "first_handling_share": {
+     "defend": 0.1667,
+     "active_air": 0.1667,
+     "block": 0.4167,
+     "parry": 0.0833,
+     "atk_first_slow": 0.1667
+    },
+    "shoot": 1,
+    "block": 2,
+    "ace": 0,
+    "points": 3,
+    "landing": {
+     "front": 0,
+     "mid": 0,
+     "back": 1
+    },
+    "landing_n": 1,
+    "landing_share": {
+     "front": 0.0,
+     "mid": 0.0,
+     "back": 1.0
+    },
+    "block_touches": 5,
+    "speed": {
+     "n": 6,
+     "mean": 3033.1358,
+     "by_role": {
+      "MainAtker": {
+       "n": 6,
+       "mean": 3033.1358
+      }
+     },
+     "primary_role_n": 6,
+     "primary_role_mean": 3033.1358
+    },
+    "speed_n": 6,
+    "speed_mean": 3033.1358
+   },
+   "per_match_tags": {
+    "20261219_225323": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
+    }
+   }
+  },
   "铁鸭子小": {
    "name": "铁鸭子小",
-   "matches_n": 3,
+   "matches_n": 8,
    "role_primary": "SubAtker",
    "role_cn": "副攻",
    "role_mix": {
-    "SubAtker": 197,
-    "SecondAtker": 2
+    "SubAtker": 366,
+    "SecondAtker": 9
    },
    "aliases": [
     ":)",
@@ -3234,7 +8085,7 @@
     "你",
     "铁鸭子小"
    ],
-   "trusted_matches_n": 2,
+   "trusted_matches_n": 7,
    "untrusted_matches_n": 1,
    "tags": {
     "first_touch": [
@@ -3259,171 +8110,339 @@
      "谁开的炮？！"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 2,
-     "eligible_matches": [
-      "20261215_235055",
-      "20261216_221643"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "好一！": 2
+      "好一！": 196,
+      "弹反爱好者": 19,
+      "帝国之壁": 167,
+      "摘球手": 15
      },
+     "total": 445,
+     "min_sample": 8,
+     "trusted_matches": [
+      "20261215_235055",
+      "20261216_221643",
+      "20261222_193530",
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935"
+     ],
+     "excluded_untrusted_matches": [
+      "20261222_144633"
+     ],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 3,
-     "eligible_matches": [
-      "20261215_235055",
-      "20261216_221643",
-      "20261222_144633"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "平扣爱好者": 2,
-      "钉地板爱好者": 1
+      "Kill": 127,
+      "Normal": 223
      },
-     "tie_break": null
+     "total": 350,
+     "kill_share": 0.3629,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
-     "eligible_n": 3,
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 36,
+      "中场爆破": 16,
+      "网底大师": 12
+     },
+     "total": 64,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 231,
+      "我在等球，你在等什么？": 144
+     },
+     "total": 375,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 87,
+      "后攻": 47,
+      "中场（仅计入样本量，不参与前/后比较）": 241
+     },
+     "total": 375,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 69,
+      "出其不意": 106
+     },
+     "total": 175,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 196,
+      "弹反爱好者": 19,
+      "帝国之壁": 167,
+      "摘球手": 15
+     },
+     "eligible_n": 6,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
-      "20261222_144633"
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935"
      ],
+     "basis": "pooled_counts",
+     "total": 445,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
      "counts": {
-      "后场神偷": 3
+      "Kill": 127,
+      "Normal": 223
      },
+     "eligible_n": 6,
+     "eligible_matches": [
+      "20261215_235055",
+      "20261216_221643",
+      "20261222_144633",
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721"
+     ],
+     "basis": "pooled_counts",
+     "total": 350,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 36,
+      "中场爆破": 16,
+      "网底大师": 12
+     },
+     "eligible_n": 7,
+     "eligible_matches": [
+      "20261215_235055",
+      "20261216_221643",
+      "20261222_144633",
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935"
+     ],
+     "basis": "pooled_counts",
+     "total": 64,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
-     "eligible_n": 3,
+     "counts": {
+      "快攻手": 231,
+      "我在等球，你在等什么？": 144
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
-      "20261222_144633"
+      "20261222_144633",
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935"
      ],
-     "counts": {
-      "快攻手": 2,
-      "我在等球，你在等什么？": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 375,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 3,
+     "counts": {
+      "前场轰炸手": 87,
+      "后攻": 47,
+      "中场（仅计入样本量，不参与前/后比较）": 241
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
-      "20261222_144633"
+      "20261222_144633",
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935"
      ],
-     "counts": {
-      "前场轰炸手": 3
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 375,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 3,
+     "counts": {
+      "团队的大脑": 69,
+      "出其不意": 106
+     },
+     "eligible_n": 7,
      "eligible_matches": [
       "20261215_235055",
       "20261216_221643",
-      "20261222_144633"
+      "20261222_144633",
+      "20261222_194556",
+      "20261229_213421",
+      "20261229_214721",
+      "20261229_215935"
      ],
-     "counts": {
-      "出其不意": 3
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 175,
+     "min_sample": 5
     },
     "speed": {
      "tag": "谁开的炮？！",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 3,
+    "matches_n": 8,
     "role_primary": "SubAtker",
     "role_cn": "副攻",
     "role_mix": {
-     "SubAtker": 197,
-     "SecondAtker": 2
+     "SubAtker": 366,
+     "SecondAtker": 9
     },
     "attacks": {
-     "Normal": 106,
-     "Kill": 90,
-     "Unknown": 3
+     "Normal": 223,
+     "Kill": 127,
+     "Unknown": 3,
+     "CustomAngle": 22
     },
-    "attacks_n": 199,
-    "attacks_known_n": 196,
+    "attacks_n": 375,
+    "attacks_known_n": 350,
     "attack_unknown_n": 3,
-    "attack_kill_share": 0.4592,
-    "attack_normal_share": 0.5408,
+    "attack_kill_share": 0.3629,
+    "attack_normal_share": 0.6371,
     "attack_origin": {
-     "front": 46,
-     "mid": 124,
-     "back": 29
+     "front": 87,
+     "mid": 241,
+     "back": 47
     },
-    "attack_origin_n": 199,
+    "attack_origin_n": 375,
     "attack_origin_share": {
-     "front": 0.23115577889447236,
-     "mid": 0.6231155778894473,
-     "back": 0.1457286432160804
+     "front": 0.232,
+     "mid": 0.6427,
+     "back": 0.1253
     },
     "tempo": {
-     "fast": 97,
-     "slow": 102
+     "fast": 231,
+     "slow": 144
     },
-    "tempo_n": 199,
+    "tempo_n": 375,
     "tempo_share": {
-     "fast": 0.48743718592964824,
-     "slow": 0.5125628140703518
+     "fast": 0.616,
+     "slow": 0.384
     },
     "second": {
-     "set": 27,
-     "second_atk": 52
+     "set": 69,
+     "second_atk": 106
     },
-    "second_n": 79,
+    "second_n": 175,
     "second_share": {
-     "set": 0.34177215189873417,
-     "second_atk": 0.6582278481012658
+     "set": 0.3943,
+     "second_atk": 0.6057
     },
     "second_types": {
-     "Set": 27,
-     "Kill": 22,
-     "Normal": 30
+     "Set": 69,
+     "Kill": 33,
+     "Normal": 71,
+     "CustomAngle": 2
     },
     "first_handling": {
-     "block": 64,
-     "defend": 89,
-     "atk_first_slow": 17,
-     "body": 5,
-     "parry": 13,
-     "active_air": 4
+     "block": 167,
+     "defend": 196,
+     "atk_first_slow": 40,
+     "body": 8,
+     "parry": 19,
+     "active_air": 11,
+     "active_ground": 4
     },
-    "first_total": 192,
+    "first_total": 445,
     "first_handling_share": {
-     "block": 0.3333333333333333,
-     "defend": 0.4635416666666667,
-     "atk_first_slow": 0.08854166666666667,
-     "body": 0.026041666666666668,
-     "parry": 0.06770833333333333,
-     "active_air": 0.020833333333333332
+     "block": 0.3753,
+     "defend": 0.4404,
+     "atk_first_slow": 0.0899,
+     "body": 0.018,
+     "parry": 0.0427,
+     "active_air": 0.0247,
+     "active_ground": 0.009
     },
-    "shoot": 35,
-    "block": 27,
-    "ace": 2,
-    "points": 64,
+    "shoot": 72,
+    "block": 61,
+    "ace": 4,
+    "points": 137,
     "landing": {
-     "front": 10,
-     "mid": 8,
-     "back": 13
+     "front": 12,
+     "mid": 16,
+     "back": 36
     },
-    "landing_n": 31,
+    "landing_n": 64,
     "landing_share": {
-     "front": 0.3225806451612903,
-     "mid": 0.25806451612903225,
-     "back": 0.41935483870967744
+     "front": 0.1875,
+     "mid": 0.25,
+     "back": 0.5625
     },
-    "block_touches": 107
+    "block_touches": 210,
+    "speed": {
+     "n": 375,
+     "mean": 5951.4073,
+     "by_role": {
+      "SubAtker": {
+       "n": 366,
+       "mean": 6011.3538
+      },
+      "SecondAtker": {
+       "n": 9,
+       "mean": 3513.5861
+      }
+     },
+     "primary_role_n": 366,
+     "primary_role_mean": 6011.3538
+    },
+    "speed_n": 375,
+    "speed_mean": 5951.4073
    },
    "per_match_tags": {
     "20261215_235055": {
@@ -3492,23 +8511,120 @@
      "speed": [
       "谁开的炮？！"
      ]
+    },
+    "20261222_193530": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20261222_194556": {
+     "first_touch": [
+      "帝国之壁"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261229_213421": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261229_214721": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [
+      "平扣爱好者"
+     ],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
+    },
+    "20261229_215935": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [
+      "后场神偷"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "团队的大脑"
+     ],
+     "speed": []
     }
    }
   },
   "零羽纸鸢": {
    "name": "零羽纸鸢",
-   "matches_n": 8,
+   "matches_n": 13,
    "role_primary": "SubAtker",
    "role_cn": "副攻",
    "role_mix": {
-    "SubAtker": 397,
+    "SubAtker": 610,
     "MainAtker": 108
    },
    "aliases": [],
    "source_names": [
     "零羽纸鸢"
    ],
-   "trusted_matches_n": 8,
+   "trusted_matches_n": 13,
    "untrusted_matches_n": 0,
    "tags": {
     "first_touch": [
@@ -3518,7 +8634,7 @@
      "平扣爱好者"
     ],
     "landing": [
-     "后场神偷"
+     "中场爆破"
     ],
     "tempo": [
      "快攻手"
@@ -3533,58 +8649,181 @@
      "清风拂山岗"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 7,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 251,
+      "弹反爱好者": 116,
+      "帝国之壁": 106,
+      "摘球手": 46
+     },
+     "total": 637,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261219_165427",
       "20261219_171149",
+      "20261219_225323",
+      "20261220_131511",
       "20261220_171419",
       "20261221_232152",
       "20261222_000812",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261224_011225",
+      "20261229_215935",
+      "20261229_231646",
+      "20261229_232651"
      ],
-     "counts": {
-      "好一！": 5,
-      "弹反爱好者": 2
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 6,
-     "eligible_matches": [
-      "20261219_165427",
-      "20261219_171149",
-      "20261220_171419",
-      "20261222_000812",
-      "20261223_004535",
-      "20261223_012308"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "钉地板爱好者": 3,
-      "平扣爱好者": 3
+      "Kill": 116,
+      "Normal": 322
      },
-     "tie_break": "pooled:平扣爱好者"
+     "total": 438,
+     "kill_share": 0.2648,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 41,
+      "中场爆破": 44,
+      "网底大师": 29
+     },
+     "total": 114,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 478,
+      "我在等球，你在等什么？": 239
+     },
+     "total": 717,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 210,
+      "后攻": 52,
+      "中场（仅计入样本量，不参与前/后比较）": 455
+     },
+     "total": 717,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 37,
+      "出其不意": 205
+     },
+     "total": 242,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "CPY": 4767.1483,
+      "铁鸭子小": 6011.3538,
+      "逃亡": 5063.5352,
+      "PlayerName": 4738.0545,
+      "HMM": 4599.0136,
+      "零羽纸鸢": 4678.5359,
+      "Lobo.": 5187.9146,
+      "sheldon_200": 5271.3022,
+      "lele": 4641.5128,
+      "神": 4951.5079,
+      "xinyi": 5033.2212,
+      "1234": 4749.2637
+     },
+     "role_peer_mean": 4974.3636,
+     "tag": "清风拂山岗"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 251,
+      "弹反爱好者": 116,
+      "帝国之壁": 106,
+      "摘球手": 46
+     },
+     "eligible_n": 10,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261219_171149",
+      "20261219_225323",
+      "20261220_171419",
+      "20261221_232152",
+      "20261222_000812",
+      "20261223_004535",
+      "20261223_012308",
+      "20261224_011225",
+      "20261229_232651"
+     ],
+     "basis": "pooled_counts",
+     "total": 637,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
+     "counts": {
+      "Kill": 116,
+      "Normal": 322
+     },
      "eligible_n": 6,
      "eligible_matches": [
       "20261219_165427",
+      "20261219_171149",
       "20261220_171419",
-      "20261221_232152",
       "20261222_000812",
       "20261223_004535",
       "20261223_012308"
      ],
+     "basis": "pooled_counts",
+     "total": 438,
+     "min_sample": 8
+    },
+    "landing": {
      "counts": {
-      "中场爆破": 3,
-      "后场神偷": 3
+      "后场神偷": 41,
+      "中场爆破": 44,
+      "网底大师": 29
      },
-     "tie_break": "pooled:后场神偷"
+     "eligible_n": 7,
+     "eligible_matches": [
+      "20261219_165427",
+      "20261220_171419",
+      "20261221_232152",
+      "20261222_000812",
+      "20261223_004535",
+      "20261223_012308",
+      "20261224_011225"
+     ],
+     "basis": "pooled_counts",
+     "total": 114,
+     "min_sample": 5,
+     "tie_break": null
     },
     "tempo": {
-     "eligible_n": 7,
+     "counts": {
+      "快攻手": 478,
+      "我在等球，你在等什么？": 239
+     },
+     "eligible_n": 9,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149",
@@ -3592,15 +8831,21 @@
       "20261221_232152",
       "20261222_000812",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261224_011225",
+      "20261229_232651"
      ],
-     "counts": {
-      "快攻手": 7
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 717,
+     "min_sample": 8
     },
     "hit_position": {
-     "eligible_n": 7,
+     "counts": {
+      "前场轰炸手": 210,
+      "后攻": 52,
+      "中场（仅计入样本量，不参与前/后比较）": 455
+     },
+     "eligible_n": 9,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149",
@@ -3608,15 +8853,20 @@
       "20261221_232152",
       "20261222_000812",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261224_011225",
+      "20261229_232651"
      ],
-     "counts": {
-      "前场轰炸手": 7
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 717,
+     "min_sample": 8
     },
     "second_touch": {
-     "eligible_n": 7,
+     "counts": {
+      "团队的大脑": 37,
+      "出其不意": 205
+     },
+     "eligible_n": 9,
      "eligible_matches": [
       "20261219_165427",
       "20261219_171149",
@@ -3624,108 +8874,128 @@
       "20261221_232152",
       "20261222_000812",
       "20261223_004535",
-      "20261223_012308"
+      "20261223_012308",
+      "20261224_011225",
+      "20261229_232651"
      ],
-     "counts": {
-      "出其不意": 7
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 242,
+     "min_sample": 5
     },
     "speed": {
      "tag": "清风拂山岗",
-     "role_peer_mean": 4874.04,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 4974.3636,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
-    "matches_n": 8,
+    "matches_n": 13,
     "role_primary": "SubAtker",
     "role_cn": "副攻",
     "role_mix": {
-     "SubAtker": 397,
+     "SubAtker": 610,
      "MainAtker": 108
     },
     "attacks": {
-     "Normal": 319,
-     "Kill": 107,
-     "CustomAngle": 78,
+     "Normal": 322,
+     "Kill": 116,
+     "CustomAngle": 279,
      "HighUnPass": 1
     },
-    "attacks_n": 505,
-    "attacks_known_n": 426,
+    "attacks_n": 718,
+    "attacks_known_n": 438,
     "attack_unknown_n": 0,
-    "attack_kill_share": 0.2512,
-    "attack_normal_share": 0.7488,
+    "attack_kill_share": 0.2648,
+    "attack_normal_share": 0.7352,
     "attack_origin": {
-     "front": 146,
-     "mid": 318,
-     "back": 40
+     "front": 210,
+     "mid": 455,
+     "back": 52
     },
-    "attack_origin_n": 504,
+    "attack_origin_n": 717,
     "attack_origin_share": {
-     "front": 0.2896825396825397,
-     "mid": 0.6309523809523809,
-     "back": 0.07936507936507936
+     "front": 0.2929,
+     "mid": 0.6346,
+     "back": 0.0725
     },
     "tempo": {
-     "fast": 355,
-     "slow": 149
+     "fast": 478,
+     "slow": 239
     },
-    "tempo_n": 504,
+    "tempo_n": 717,
     "tempo_share": {
-     "fast": 0.7043650793650794,
-     "slow": 0.29563492063492064
+     "fast": 0.6667,
+     "slow": 0.3333
     },
     "second": {
-     "set": 29,
-     "second_atk": 133
+     "set": 37,
+     "second_atk": 205
     },
-    "second_n": 162,
+    "second_n": 242,
     "second_share": {
-     "set": 0.17901234567901234,
-     "second_atk": 0.8209876543209876
+     "set": 0.1529,
+     "second_atk": 0.8471
     },
     "second_types": {
      "Normal": 80,
-     "Set": 29,
-     "Kill": 24,
-     "CustomAngle": 29
+     "Set": 37,
+     "Kill": 27,
+     "CustomAngle": 98
     },
     "first_handling": {
-     "defend": 171,
-     "block": 64,
-     "atk_first_slow": 89,
-     "active_ground": 9,
-     "parry": 88,
-     "active_air": 10,
-     "body": 7
+     "defend": 251,
+     "block": 106,
+     "atk_first_slow": 109,
+     "active_ground": 34,
+     "parry": 116,
+     "active_air": 12,
+     "body": 9
     },
-    "first_total": 438,
+    "first_total": 637,
     "first_handling_share": {
-     "defend": 0.3904109589041096,
-     "block": 0.1461187214611872,
-     "atk_first_slow": 0.20319634703196346,
-     "active_ground": 0.02054794520547945,
-     "parry": 0.2009132420091324,
-     "active_air": 0.0228310502283105,
-     "body": 0.01598173515981735
+     "defend": 0.394,
+     "block": 0.1664,
+     "atk_first_slow": 0.1711,
+     "active_ground": 0.0534,
+     "parry": 0.1821,
+     "active_air": 0.0188,
+     "body": 0.0141
     },
-    "shoot": 97,
-    "block": 13,
-    "ace": 23,
-    "points": 133,
+    "shoot": 152,
+    "block": 24,
+    "ace": 31,
+    "points": 207,
     "landing": {
-     "front": 13,
-     "mid": 22,
-     "back": 38
+     "front": 29,
+     "mid": 44,
+     "back": 41
     },
-    "landing_n": 73,
+    "landing_n": 114,
     "landing_share": {
-     "front": 0.1780821917808219,
-     "mid": 0.3013698630136986,
-     "back": 0.5205479452054794
+     "front": 0.2544,
+     "mid": 0.386,
+     "back": 0.3596
     },
-    "block_touches": 64
+    "block_touches": 106,
+    "speed": {
+     "n": 717,
+     "mean": 4473.5177,
+     "by_role": {
+      "SubAtker": {
+       "n": 610,
+       "mean": 4678.5359
+      },
+      "MainAtker": {
+       "n": 107,
+       "mean": 3304.7224
+      }
+     },
+     "primary_role_n": 610,
+     "primary_role_mean": 4678.5359
+    },
+    "speed_n": 717,
+    "speed_mean": 4473.5177
    },
    "per_match_tags": {
     "20261219_165427": {
@@ -3771,6 +9041,17 @@
      "speed": [
       "谁开的炮？！"
      ]
+    },
+    "20261219_225323": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
     },
     "20261220_131511": {
      "first_touch": [],
@@ -3891,6 +9172,62 @@
      "speed": [
       "清风拂山岗"
      ]
+    },
+    "20261224_011225": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [
+      "中场爆破"
+     ],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": []
+    },
+    "20261229_215935": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20261229_231646": {
+     "first_touch": [],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [],
+     "hit_position": [],
+     "second_touch": [],
+     "speed": []
+    },
+    "20261229_232651": {
+     "first_touch": [
+      "好一！"
+     ],
+     "attack_type": [],
+     "landing": [],
+     "tempo": [
+      "快攻手"
+     ],
+     "hit_position": [
+      "前场轰炸手"
+     ],
+     "second_touch": [
+      "出其不意"
+     ],
+     "speed": [
+      "谁开的炮？！"
+     ]
     }
    }
   },
@@ -3931,71 +9268,179 @@
      "谁开的炮？！"
     ]
    },
-   "tag_votes": {
+   "tag_basis": {
     "first_touch": {
-     "eligible_n": 1,
-     "eligible_matches": [
+     "basis": "pooled_counts",
+     "counts": {
+      "好一！": 21,
+      "弹反爱好者": 61,
+      "帝国之壁": 0,
+      "摘球手": 21
+     },
+     "total": 143,
+     "min_sample": 8,
+     "trusted_matches": [
       "20261216_221643"
      ],
-     "counts": {
-      "弹反爱好者": 1
-     },
+     "excluded_untrusted_matches": [],
      "tie_break": null
     },
     "attack_type": {
-     "eligible_n": 1,
-     "eligible_matches": [
-      "20261216_221643"
-     ],
+     "basis": "pooled_counts",
      "counts": {
-      "平扣爱好者": 1
+      "Kill": 55,
+      "Normal": 225
      },
-     "tie_break": null
+     "total": 280,
+     "kill_share": 0.1964,
+     "min_sample": 8,
+     "rule": "Kill/(Normal+Kill) > 0.5 → 钉地板爱好者，否则平扣爱好者"
     },
     "landing": {
+     "basis": "pooled_counts",
+     "counts": {
+      "后场神偷": 45,
+      "中场爆破": 5,
+      "网底大师": 0
+     },
+     "total": 50,
+     "min_sample": 5,
+     "tie_break": null,
+     "tie_order": "后场>中场>网底"
+    },
+    "tempo": {
+     "basis": "pooled_counts",
+     "counts": {
+      "快攻手": 186,
+      "我在等球，你在等什么？": 131
+     },
+     "total": 317,
+     "min_sample": 8,
+     "rule": "快≥慢→快攻手，否则我在等球，你在等什么？"
+    },
+    "hit_position": {
+     "basis": "pooled_counts",
+     "counts": {
+      "前场轰炸手": 54,
+      "后攻": 69,
+      "中场（仅计入样本量，不参与前/后比较）": 194
+     },
+     "total": 317,
+     "min_sample": 8,
+     "rule": "前≥后→前场轰炸手，否则后攻；中场计入样本量"
+    },
+    "second_touch": {
+     "basis": "pooled_counts",
+     "counts": {
+      "团队的大脑": 16,
+      "出其不意": 146
+     },
+     "total": 162,
+     "min_sample": 5,
+     "rule": "set>second_atk→团队的大脑，否则（含平票）出其不意"
+    },
+    "speed": {
+     "basis": "pooled_same_role_mean",
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "role_peers": {
+      "XLightGod": 3296.3604,
+      "青青&子衿": 3644.8912,
+      "ayfy": 2805.983
+     },
+     "role_peer_mean": 3249.0782,
+     "tag": "谁开的炮？！"
+    }
+   },
+   "tag_votes": {
+    "first_touch": {
+     "counts": {
+      "好一！": 21,
+      "弹反爱好者": 61,
+      "帝国之壁": 0,
+      "摘球手": 21
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261216_221643"
      ],
+     "basis": "pooled_counts",
+     "total": 143,
+     "min_sample": 8,
+     "tie_break": null
+    },
+    "attack_type": {
      "counts": {
-      "后场神偷": 1
+      "Kill": 55,
+      "Normal": 225
      },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261216_221643"
+     ],
+     "basis": "pooled_counts",
+     "total": 280,
+     "min_sample": 8
+    },
+    "landing": {
+     "counts": {
+      "后场神偷": 45,
+      "中场爆破": 5,
+      "网底大师": 0
+     },
+     "eligible_n": 1,
+     "eligible_matches": [
+      "20261216_221643"
+     ],
+     "basis": "pooled_counts",
+     "total": 50,
+     "min_sample": 5,
      "tie_break": null
     },
     "tempo": {
+     "counts": {
+      "快攻手": 186,
+      "我在等球，你在等什么？": 131
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261216_221643"
      ],
-     "counts": {
-      "快攻手": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 317,
+     "min_sample": 8
     },
     "hit_position": {
+     "counts": {
+      "前场轰炸手": 54,
+      "后攻": 69,
+      "中场（仅计入样本量，不参与前/后比较）": 194
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261216_221643"
      ],
-     "counts": {
-      "后攻": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 317,
+     "min_sample": 8
     },
     "second_touch": {
+     "counts": {
+      "团队的大脑": 16,
+      "出其不意": 146
+     },
      "eligible_n": 1,
      "eligible_matches": [
       "20261216_221643"
      ],
-     "counts": {
-      "出其不意": 1
-     },
-     "tie_break": null
+     "basis": "pooled_counts",
+     "total": 162,
+     "min_sample": 5
     },
     "speed": {
      "tag": "谁开的炮？！",
-     "role_peer_mean": 3249.67,
-     "note": "按同角色合并均值比较（单选）"
+     "role_peer_mean": 3249.0782,
+     "note": "同主角色全部有效攻球合并均值与同角色玩家池比较（单选）",
+     "basis": "pooled_same_role_mean"
     }
    },
    "metrics": {
@@ -4022,9 +9467,9 @@
     },
     "attack_origin_n": 317,
     "attack_origin_share": {
-     "front": 0.17034700315457413,
-     "mid": 0.61198738170347,
-     "back": 0.21766561514195584
+     "front": 0.1703,
+     "mid": 0.612,
+     "back": 0.2177
     },
     "tempo": {
      "fast": 186,
@@ -4032,8 +9477,8 @@
     },
     "tempo_n": 317,
     "tempo_share": {
-     "fast": 0.5867507886435331,
-     "slow": 0.41324921135646686
+     "fast": 0.5868,
+     "slow": 0.4132
     },
     "second": {
      "set": 16,
@@ -4041,8 +9486,8 @@
     },
     "second_n": 162,
     "second_share": {
-     "set": 0.09876543209876543,
-     "second_atk": 0.9012345679012346
+     "set": 0.0988,
+     "second_atk": 0.9012
     },
     "second_types": {
      "Normal": 112,
@@ -4060,12 +9505,12 @@
     },
     "first_total": 143,
     "first_handling_share": {
-     "parry": 0.42657342657342656,
-     "atk_first_slow": 0.24475524475524477,
-     "defend": 0.14685314685314685,
-     "active_ground": 0.02097902097902098,
-     "active_air": 0.1258741258741259,
-     "body": 0.03496503496503497
+     "parry": 0.4266,
+     "atk_first_slow": 0.2448,
+     "defend": 0.1469,
+     "active_ground": 0.021,
+     "active_air": 0.1259,
+     "body": 0.035
     },
     "shoot": 57,
     "block": 0,
@@ -4082,7 +9527,21 @@
      "mid": 0.1,
      "back": 0.9
     },
-    "block_touches": 0
+    "block_touches": 0,
+    "speed": {
+     "n": 317,
+     "mean": 3644.8912,
+     "by_role": {
+      "MainAtker": {
+       "n": 317,
+       "mean": 3644.8912
+      }
+     },
+     "primary_role_n": 317,
+     "primary_role_mean": 3644.8912
+    },
+    "speed_n": 317,
+    "speed_mean": 3644.8912
    },
    "per_match_tags": {
     "20261216_221643": {
@@ -4110,8 +9569,9 @@
   }
  },
  "source_sha256": {
-  "db/players.json": "db57da68054435ed36f82f45410c9984a9d76ee46c737b874e82a336c609ab87",
+  "db/players.json": "fd807e9e944f13c1cc3b5f3456ba5ebf7a322b46622e5b6282ba66e2b344e2ac",
   "db/aliases.json": "eb0f14c75920df2589901b915454c7beec9eb95c2a4b9e632b8d5271b81a51df",
-  "db/tag_rules.json": "82ddef7baa7da09c632c0547dc57508a7e81fea5e776598eb5a51dc238e25226"
+  "db/tag_rules.json": "bf192c45c2e306948562bc4730e87ec611e52c4a2de9c9dbf94ab9c71fd1273a",
+  "db/matches_manifest_sha256": "ffd3d3c7a51b46bfe472df9edeea14ad4480b0ae48c1e9cbcdb03d9f2687e326"
  }
 }
