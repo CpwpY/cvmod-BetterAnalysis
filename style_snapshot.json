@@ -1,6 +1,6 @@
 {
  "schema": "ba_style_snapshot/1",
- "generated_at": "2027-01-02T20:53:57+08:00",
+ "generated_at": "2027-01-02T21:03:41+08:00",
  "source": "player_db (read-only career snapshot)",
  "source_note": "仅 read-only 读取 player_db 的生涯标签/样本统计；运行时 mod 不读写 player_db，不联网。0.4.4 起生涯标签对应 player_db pooled-majority 口径（tag_basis：合并原始样本计数、一触只汇总可信场、球速同角色合并均值），不再逐场投票；tag_votes 仅为旧读者的兼容视图。标签口径以 player_db 与 tag_rules.json 为准；本快照不替代原始数据库。",
  "valid_matches_n": 41,
@@ -204,6 +204,9 @@
   ],
   "CPY": [
    "CpwpY"
+  ],
+  "零羽纸鸢": [
+   "lyzy"
   ]
  },
  "players": {
@@ -9570,7 +9573,7 @@
  },
  "source_sha256": {
   "db/players.json": "fd807e9e944f13c1cc3b5f3456ba5ebf7a322b46622e5b6282ba66e2b344e2ac",
-  "db/aliases.json": "eb0f14c75920df2589901b915454c7beec9eb95c2a4b9e632b8d5271b81a51df",
+  "db/aliases.json": "4faf72abc039a696e895b6dc93022ab2a52dd7d3bd46d6cda35ebe98ce7f622f",
   "db/tag_rules.json": "bf192c45c2e306948562bc4730e87ec611e52c4a2de9c9dbf94ab9c71fd1273a",
   "db/matches_manifest_sha256": "ffd3d3c7a51b46bfe472df9edeea14ad4480b0ae48c1e9cbcdb03d9f2687e326"
  }
